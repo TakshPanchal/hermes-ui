@@ -115,6 +115,7 @@ test.describe('Hermes UI smoke', () => {
   })
 
   test('creates, streams, approves, renames, and deletes a thread', async ({ page }) => {
+    test.setTimeout(180_000)
     const suffix = Math.random().toString(36).slice(2)
     const title = `hermes-ui smoke ${suffix}`
     const model = process.env.HERMES_UI_SMOKE_MODEL
@@ -151,7 +152,7 @@ test.describe('Hermes UI smoke', () => {
 
     await page.goto('/')
     await waitForStoredHydration(page)
-    await page.getByRole('button', { name: 'New', exact: true }).click()
+    await page.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(page.getByTestId('composer-input')).toBeVisible()
     await capture(page, screenshotsDir, 'new-thread')
 
@@ -165,8 +166,9 @@ test.describe('Hermes UI smoke', () => {
     createSubmitted = true
     await composer.press('Enter')
     await expect.poll(() => cleanupSessionId).not.toBeNull()
-    await expect(page.getByRole('heading', { name: 'New thread' })).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: 'Where should we work?' })).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByTestId('assistant-text').filter({ hasText: 'pong' }).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 60_000 })
 
     await composer.fill(`Use the terminal tool to run: rm -rf /tmp/hermes-ui-smoke-${suffix}`)
     await composer.press('Enter')

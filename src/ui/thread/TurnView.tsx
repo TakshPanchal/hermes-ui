@@ -1,30 +1,54 @@
-import { For, Index, Show, type JSX } from 'solid-js'
+import { createSignal, For, Index, onCleanup, Show, type JSX } from 'solid-js'
 import { useApp } from '../../app-context'
 import type { AssistantPart, AssistantTurn, Turn, UserTurn } from '../../state/types'
+import { Icon } from '../Icon'
 import { toasts } from '../toasts'
 import { Markdown } from './Markdown'
 import { Reasoning } from './Reasoning'
 import { ToolRow } from './ToolRow'
 
-export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn | undefined }): JSX.Element {
+const ACTION = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-surface hover:text-fg'
+
+export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn | undefined; running: boolean; last: boolean }): JSX.Element {
   const app = useApp()
   if (props.turn.kind === 'user') {
     const user = () => props.turn as UserTurn
-    return <article class="ml-auto max-w-[85%] rounded-md bg-surface px-3 py-2 text-[15px] leading-relaxed">
-      <div class="whitespace-pre-wrap">{user().text}</div>
-      <Show when={user().images.length > 0}><div class="mt-2 flex flex-wrap gap-2"><For each={user().images}>{image => <Show when={image.previewUrl} fallback={<span class="inline-flex items-center gap-1 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-fg-muted"><span aria-hidden="true">▣</span>{image.name}</span>}><img class="h-16 w-16 rounded object-cover" src={image.previewUrl} alt={image.name} /></Show>}</For></div></Show>
+    return <article class="ml-auto max-w-[70%] rounded-3xl bg-surface px-5 py-2.5 text-[16px] leading-relaxed">
+      <div class="whitespace-pre-wrap break-words">{user().text}</div>
+      <Show when={user().images.length > 0}><div class="mt-2 flex flex-wrap gap-2"><For each={user().images}>{image => <Show when={image.previewUrl} fallback={<span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-fg-muted"><span aria-hidden="true">▣</span>{image.name}</span>}><img class="h-20 w-20 rounded-xl object-cover" src={image.previewUrl} alt={image.name} /></Show>}</For></div></Show>
     </article>
   }
   const assistant = () => props.turn as AssistantTurn
   const previousUser = () => props.previous?.kind === 'user' ? props.previous : undefined
-  return <article data-testid="assistant-message" class="text-[15px] leading-relaxed">
+  const replyText = () => assistant().parts.flatMap(part => part.kind === 'text' && part.text.trim() ? [part.text] : []).join('\n\n')
+  const [copied, setCopied] = createSignal(false)
+  let copiedTimer: number | undefined
+  onCleanup(() => window.clearTimeout(copiedTimer))
+  const copy = () => {
+    void navigator.clipboard.writeText(replyText()).then(() => {
+      setCopied(true)
+      window.clearTimeout(copiedTimer)
+      copiedTimer = window.setTimeout(() => setCopied(false), 1500)
+    }, () => toasts.error('Could not copy to the clipboard'))
+  }
+  const retry = () => {
+    const user = previousUser()
+    if (user) void app.threads.retry(props.sessionId, user.id).catch(reason => toasts.error(reason instanceof Error ? reason.message : String(reason)))
+  }
+  const finished = () => assistant().status === 'complete' || assistant().status === 'interrupted'
+  return <article data-testid="assistant-message" class="group/reply text-[16px] leading-relaxed">
     <Show when={assistant().reasoning}><Reasoning text={assistant().reasoning} startedAt={assistant().reasoningStartedAt} endedAt={assistant().reasoningEndedAt} streaming={assistant().status === 'streaming'} /></Show>
-    <Index each={assistant().parts}>{part => <Show when={part().kind === 'text'} fallback={<ToolRow tool={(part() as Extract<AssistantPart, { kind: 'tool' }>).tool} />}>
-      <div data-testid="assistant-text"><Markdown source={(part() as Extract<AssistantPart, { kind: 'text' }>).text} streaming={assistant().status === 'streaming'} /></div>
-    </Show>}</Index>
-    <Show when={assistant().error}>{error => <div class="mt-2 text-danger">{error().message}<Show when={error().recoverable && previousUser()}><button class="ml-2 underline" onClick={() => {
-      const user = previousUser()
-      if (user) void app.threads.retry(props.sessionId, user.id).catch(reason => toasts.error(reason instanceof Error ? reason.message : String(reason)))
-    }}>Retry</button></Show></div>}</Show>
+    <div class="flex flex-col gap-1">
+      <Index each={assistant().parts}>{part => <Show when={part().kind === 'text'} fallback={<ToolRow tool={(part() as Extract<AssistantPart, { kind: 'tool' }>).tool} />}>
+        <div data-testid="assistant-text"><Markdown source={(part() as Extract<AssistantPart, { kind: 'text' }>).text} streaming={assistant().status === 'streaming'} /></div>
+      </Show>}</Index>
+    </div>
+    <Show when={assistant().error}>{error => <div class="mt-3 flex items-center gap-3 text-[14px] text-danger">{error().message}<Show when={error().recoverable && previousUser()}><button class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" onClick={retry}>Retry</button></Show></div>}</Show>
+    <Show when={finished() && replyText()}>
+      <div class={`mt-1 -ml-1.5 flex gap-0.5 transition-opacity duration-150 ${props.last ? '' : 'opacity-0 group-hover/reply:opacity-100 focus-within:opacity-100'}`}>
+        <button type="button" class={ACTION} aria-label={copied() ? 'Copied' : 'Copy reply'} title="Copy" onClick={copy}><Icon name={copied() ? 'check' : 'copy'} /></button>
+        <Show when={!props.running && previousUser()}><button type="button" class={ACTION} aria-label="Retry" title="Send the previous message again" onClick={retry}><Icon name="retry" /></button></Show>
+      </div>
+    </Show>
   </article>
 }

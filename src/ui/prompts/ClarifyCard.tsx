@@ -40,7 +40,7 @@ export function ClarifyCard(props: { sessionId: string; prompt: Extract<Prompt, 
     role="group"
     aria-labelledby={questionId}
     tabindex="-1"
-    class="rounded-md border border-ink bg-surface p-3"
+    class="rounded-2xl border border-ink/40 bg-surface p-4 text-[14px]"
     onKeyDown={event => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLTextAreaElement || !/^[1-9]$/.test(event.key)) return
       const choice = props.prompt.choices[Number(event.key) - 1]
@@ -49,21 +49,22 @@ export function ClarifyCard(props: { sessionId: string; prompt: Extract<Prompt, 
       choose(choice)
     }}
   >
-    <p id={questionId} class="font-medium">{props.prompt.question ?? 'Question from Hermes'}</p>
-    <div class="mt-3 flex flex-wrap gap-2">
+    <p id={questionId} class="font-semibold">{props.prompt.question ?? 'Question from Hermes'}</p>
+    <div class="mt-4 flex flex-wrap gap-2">
       <For each={props.prompt.choices}>{(choice, index) => <button
         type="button"
-        class={`rounded-md border px-2 py-1 ${selected().includes(choice) ? 'border-ink' : 'border-border'}`}
+        class={`rounded-full px-3.5 py-1.5 disabled:opacity-50 ${selected().includes(choice) ? 'bg-ink text-bg' : 'bg-surface-2 hover:bg-border'}`}
         aria-pressed={props.prompt.multiSelect ? selected().includes(choice) : undefined}
         disabled={submitting()}
         onClick={() => choose(choice)}
-      >{index() + 1}. {choice}</button>}</For>
+      ><span class="opacity-60">{index() + 1}.</span> {choice}</button>}</For>
     </div>
     <textarea
-      class="mt-3 w-full rounded-md border border-border bg-bg p-2"
+      class="mt-3 w-full resize-none rounded-2xl border border-field-border bg-field px-4 py-2.5 outline-none focus:border-fg-subtle placeholder:text-fg-subtle"
       rows="2"
       value={text()}
       aria-label="Your answer"
+      placeholder="Or type your answer"
       disabled={submitting()}
       onInput={event => setText(event.currentTarget.value)}
       onKeyDown={event => {
@@ -72,6 +73,6 @@ export function ClarifyCard(props: { sessionId: string; prompt: Extract<Prompt, 
         submit(clarifyAnswer(selected(), text()))
       }}
     />
-    {props.prompt.multiSelect && <button type="button" class="mt-2 rounded-md border border-border px-2 py-1" disabled={submitting()} onClick={() => submit(clarifyAnswer(selected(), text()))}>Submit</button>}
+    {props.prompt.multiSelect && <button type="button" class="mt-3 rounded-full bg-ink px-3.5 py-1.5 text-bg disabled:opacity-50" disabled={submitting()} onClick={() => submit(clarifyAnswer(selected(), text()))}>Submit</button>}
   </section>
 }

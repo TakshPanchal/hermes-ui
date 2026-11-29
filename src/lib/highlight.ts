@@ -4,7 +4,7 @@ let highlighter: Promise<Highlighter> | undefined
 
 function getHighlighter(): Promise<Highlighter> {
   highlighter ??= import('shiki')
-    .then(({ createHighlighter }) => createHighlighter({ themes: ['github-light', 'github-dark'], langs: [] }))
+    .then(({ createHighlighter }) => createHighlighter({ themes: ['github-light-default', 'github-dark-default'], langs: [] }))
     .catch(error => {
       highlighter = undefined
       throw error
@@ -24,7 +24,7 @@ export async function highlightCodeBlocks(root: HTMLElement, theme: 'light' | 'd
       const template = document.createElement('template')
       template.innerHTML = instance.codeToHtml(code.textContent ?? '', {
         lang: language,
-        theme: theme === 'light' ? 'github-light' : 'github-dark',
+        theme: theme === 'light' ? 'github-light-default' : 'github-dark-default',
       })
       const replacement = template.content.firstElementChild
       if (!replacement) return

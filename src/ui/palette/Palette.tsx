@@ -88,10 +88,10 @@ export function Palette(): JSX.Element {
 
   return <Dialog.Root open={app.ui.paletteOpen()} onOpenChange={open => app.ui.setPaletteOpen(open)}>
     <Dialog.Portal>
-      <Dialog.Overlay class="fixed inset-0 z-40 bg-bg/50" />
+      <Dialog.Overlay class="fixed inset-0 z-40 bg-[oklch(0_0_0/0.35)]" />
       <Dialog.Content
         aria-label="Command palette"
-        class="fixed left-1/2 top-[15vh] z-50 w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md border border-border bg-surface p-2 shadow-sm"
+        class="fixed left-1/2 top-[14vh] z-50 w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
         onCloseAutoFocus={event => {
           event.preventDefault()
           if (!skipFocusRestore) focusBeforeOpen?.focus()
@@ -110,12 +110,12 @@ export function Palette(): JSX.Element {
           aria-controls="palette-results"
           aria-expanded={app.ui.paletteOpen()}
           aria-activedescendant={activeOptionId()}
-          class="w-full bg-transparent px-2 py-2 outline-none"
+          class="w-full bg-transparent px-5 py-4 text-[16px] outline-none placeholder:text-fg-subtle"
           placeholder="Search commands and threads"
           value={query()}
           onInput={event => setQuery(event.currentTarget.value)}
         />
-        <div id="palette-results" class="max-h-[60vh] overflow-y-auto border-t border-border pt-1" role="listbox">
+        <div id="palette-results" class="max-h-[60vh] overflow-y-auto border-t border-border p-2" role="listbox">
           <For each={results()}>{(result, index) => <button
             ref={element => { optionRefs[index()] = element }}
             type="button"
@@ -123,17 +123,17 @@ export function Palette(): JSX.Element {
             id={optionId(result)}
             aria-selected={index() === selected()}
             tabIndex={-1}
-            class="flex w-full items-center justify-between rounded-md px-2 py-2 text-left"
+            class="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2 text-left"
             classList={{ 'bg-surface-2': index() === selected(), 'text-fg-subtle': result.kind === 'command' && Boolean(result.command.disabled) }}
             disabled={result.kind === 'command' && Boolean(result.command.disabled)}
             onMouseEnter={() => setSelected(index())}
             onClick={() => run(result)}
           >
-            <span>{result.kind === 'command' ? result.command.label : result.row.title}</span>
-            <span class="text-xs text-fg-muted">{result.kind === 'command' ? result.command.detail ?? result.command.hint ?? result.command.disabled ?? '' : result.row.preview ?? ''}</span>
+            <span class="min-w-0 truncate">{result.kind === 'command' ? result.command.label : result.row.title || 'Untitled thread'}</span>
+            <span class="min-w-0 shrink-0 truncate text-[12px] text-fg-subtle max-w-[45%]">{result.kind === 'command' ? result.command.detail ?? result.command.hint ?? result.command.disabled ?? '' : result.row.preview ?? ''}</span>
           </button>}</For>
         </div>
-        <Show when={results().length === 0 && searchSettled()}><div role="status" class="px-2 py-6 text-center text-fg-muted">No matching commands or threads</div></Show>
+        <Show when={results().length === 0 && searchSettled()}><div role="status" class="px-3 py-8 text-center text-fg-muted">No matching commands or threads</div></Show>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>

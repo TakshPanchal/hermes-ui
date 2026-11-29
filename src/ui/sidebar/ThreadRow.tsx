@@ -32,6 +32,7 @@ export function deleteWithUndo(app: App, sessionId: string): void {
 export function ThreadRow(props: {
   row: SessionRow
   model: RowModel
+  active?: boolean
   onOpen: () => void
   onRename: (title: string) => void
   onDelete: () => void
@@ -69,10 +70,11 @@ export function ThreadRow(props: {
     setEditing(false)
   }
 
-  return <div data-testid="thread-row" data-session-id={props.row.session_id} class={`group relative rounded-md ${props.model.glyph === 'needs-you' ? 'outline outline-1 outline-ink' : ''}`}>
+  return <div data-testid="thread-row" data-session-id={props.row.session_id} class={`group relative rounded-lg ${props.model.glyph === 'needs-you' ? 'outline outline-1 outline-ink' : ''}`}>
     <button
       ref={rowButton}
-      class="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-surface-2"
+      aria-current={props.active ? 'page' : undefined}
+      class={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface ${props.active ? 'bg-surface' : ''}`}
       onClick={props.onOpen}
       onDblClick={startRename}
       onKeyDown={event => {
@@ -84,15 +86,15 @@ export function ThreadRow(props: {
     >
       <StatusGlyph glyph={props.model.glyph} />
       <span class={`min-w-0 flex-1 group-hover:pr-7 group-focus-within:pr-7 ${actionsOpen() ? 'pr-7' : ''}`}>
-        <Show when={!editing()}><span class="block truncate font-medium">{displayTitle()}</span></Show>
-        <span class="block truncate text-xs text-fg-muted">{props.model.line2}</span>
+        <Show when={!editing()}><span class="block truncate">{displayTitle()}</span></Show>
+        <span class="block truncate text-[12px] text-fg-subtle">{props.model.line2}</span>
       </span>
-      <Show when={props.model.shortcut && !actionsOpen()}><kbd class="text-xs text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd></Show>
+      <Show when={props.model.shortcut && !actionsOpen()}><kbd class="text-[12px] text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd></Show>
     </button>
     <Show when={editing()}>
       <input
         ref={input}
-        class="absolute left-7 right-2 top-1.5 rounded border border-border bg-bg px-1 outline-none"
+        class="absolute left-1.5 right-2 top-1 rounded-md border border-border bg-bg px-1 py-0.5 outline-none"
         value={title()}
         onInput={event => setTitle(event.currentTarget.value)}
         onClick={event => event.stopPropagation()}
@@ -116,9 +118,9 @@ export function ThreadRow(props: {
       />
     </Show>
     <DropdownMenu.Root onOpenChange={setActionsOpen}>
-      <DropdownMenu.Trigger class="absolute right-2 top-1/2 h-5 w-5 -translate-y-1/2 rounded text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[expanded]:opacity-100" aria-label="Thread actions" onClick={event => event.stopPropagation()}>⋯</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger class="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[expanded]:opacity-100" aria-label="Thread actions" onClick={event => event.stopPropagation()}>⋯</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="rounded-md border border-border bg-surface p-1" onCloseAutoFocus={event => {
+        <DropdownMenu.Content class="min-w-36 rounded-xl border border-border bg-surface p-1.5 shadow-lg" onCloseAutoFocus={event => {
           if (!renamePending) return
           event.preventDefault()
           setTimeout(() => {
@@ -126,8 +128,8 @@ export function ThreadRow(props: {
             focusInput()
           }, 0)
         }}>
-          <DropdownMenu.Item class="block w-full rounded px-2 py-1 text-left hover:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
-          <DropdownMenu.Item class="block w-full rounded px-2 py-1 text-left hover:bg-surface-2 data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
+          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
+          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

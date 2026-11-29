@@ -43,15 +43,15 @@ export function ThreadView(props: { sessionId: string }): JSX.Element {
     queueMicrotask(() => { if (pinned && scroller?.isConnected) scroller.scrollTop = scroller.scrollHeight })
   })
   return <Show when={app.threads.get(props.sessionId)}>{thread => <div class="flex min-h-0 flex-1 flex-col">
-    <header class="border-b border-border px-6 py-3">
-      <h1 class="text-[15px] font-semibold">{t().title ?? app.sessions.row(props.sessionId)?.title ?? 'Untitled thread'}</h1>
-      <p class="truncate text-xs text-fg-muted">{[t().cwd, t().model].filter(Boolean).join(' · ')}</p>
+    <header class="flex min-w-0 items-baseline gap-3 px-5 py-3">
+      <h1 class="shrink-0 truncate text-[15px] font-semibold max-w-[60%]">{t().title ?? app.sessions.row(props.sessionId)?.title ?? 'Untitled thread'}</h1>
+      <p class="min-w-0 truncate text-[13px] text-fg-subtle">{[t().cwd, t().model].filter(Boolean).join(' · ')}</p>
     </header>
     <div ref={scroller} class="flex-1 overflow-y-auto" onScroll={event => { const node = event.currentTarget; pinned = node.scrollHeight - node.scrollTop - node.clientHeight < 24 }}>
-      <div class="mx-auto flex max-w-[72ch] flex-col gap-8 px-6 pb-40 pt-6">
+      <div class="mx-auto flex max-w-[768px] flex-col gap-10 px-6 pb-40 pt-4">
         <Index each={t().turns}>{(turn, index) => {
           const key = () => `${props.sessionId}:${turn().id}`
-          return <Show when={key()} keyed>{_key => <TurnView sessionId={props.sessionId} turn={turn()} previous={index === 0 ? undefined : t().turns[index - 1]} />}</Show>
+          return <Show when={key()} keyed>{_key => <TurnView sessionId={props.sessionId} turn={turn()} previous={index === 0 ? undefined : t().turns[index - 1]} running={t().running} last={index === t().turns.length - 1} />}</Show>
         }}</Index>
         <PromptCards thread={t()} />
       </div>

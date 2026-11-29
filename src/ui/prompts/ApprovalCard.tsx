@@ -30,7 +30,7 @@ export function ApprovalCard(props: { sessionId: string; prompt: Extract<Prompt,
     role="group"
     aria-label="Approval required"
     tabindex="-1"
-    class="rounded-md border border-ink bg-surface p-3"
+    class="rounded-2xl border border-ink/40 bg-surface p-4 text-[14px]"
     onKeyDown={event => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
       const choice = keys.get(event.key.toLowerCase())
@@ -39,14 +39,14 @@ export function ApprovalCard(props: { sessionId: string; prompt: Extract<Prompt,
       answer(choice)
     }}
   >
-    <p class="font-medium">Approval required</p>
-    <Show when={props.prompt.command}>{command => <pre tabindex="0" class="mt-2 overflow-x-auto font-mono text-[12.5px]">{command()}</pre>}</Show>
-    <Show when={props.prompt.description}>{description => <p class="mt-1 text-sm text-fg-muted">{description()}</p>}</Show>
-    <div class="mt-3 flex flex-wrap gap-2">
-      {props.prompt.choices.map(choice => {
+    <p class="font-semibold">Approval required</p>
+    <Show when={props.prompt.command}>{command => <pre tabindex="0" class="mt-3 overflow-x-auto rounded-xl bg-code px-3 py-2 font-mono text-[13px]">{command()}</pre>}</Show>
+    <Show when={props.prompt.description}>{description => <p class="mt-2 text-fg-muted">{description()}</p>}</Show>
+    <div class="mt-4 flex flex-wrap gap-2">
+      {props.prompt.choices.map((choice, index) => {
         const key = choiceKeys.get(choice)
-        return <button type="button" class="rounded-md border border-border px-2 py-1" disabled={submitting()} onClick={() => answer(choice)}>
-          {approvalLabel(choice)}{key === undefined ? '' : ` (${key.toUpperCase()})`}
+        return <button type="button" class={`rounded-full px-3.5 py-1.5 disabled:opacity-50 ${index === 0 ? 'bg-ink text-bg' : 'bg-surface-2 hover:bg-border'}`} disabled={submitting()} onClick={() => answer(choice)}>
+          {approvalLabel(choice)}{key === undefined ? '' : <span class="ml-1.5 opacity-60">{key.toUpperCase()}</span>}
         </button>
       })}
     </div>

@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe('TurnView images', () => {
   it('uses the browser preview when one is available and a filename chip otherwise', () => {
-    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={userTurn} previous={undefined} /></AppContext.Provider>)
+    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={userTurn} previous={undefined} running={false} last /></AppContext.Provider>)
     const preview = screen.getByAltText('preview.png') as HTMLImageElement
     expect(preview.src).toBe('data:image/png;base64,AA==')
     expect(screen.queryByAltText('no-preview.png')).toBeNull()
@@ -47,7 +47,7 @@ describe('TurnView images', () => {
       error: { message: 'retryable', recoverable: true },
       applied: {},
     }
-    const screen = render(() => <AppContext.Provider value={{ threads: { retry } } as unknown as App}><TurnView sessionId="s1" turn={assistant} previous={userTurn} /></AppContext.Provider>)
+    const screen = render(() => <AppContext.Provider value={{ threads: { retry } } as unknown as App}><TurnView sessionId="s1" turn={assistant} previous={userTurn} running={false} last /></AppContext.Provider>)
     expect(screen.getByTestId('assistant-message')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await Promise.resolve()
@@ -71,10 +71,60 @@ describe('TurnView assistant text', () => {
       applied: {},
     }
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
-    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={assistant} previous={undefined} /></AppContext.Provider>)
+    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={assistant} previous={undefined} running={false} last /></AppContext.Provider>)
 
     expect(screen.getByTestId('assistant-text').textContent).toContain('answer text')
     expect(screen.getByTestId('assistant-text').textContent).not.toContain('private reasoning')
+  })
+})
+
+describe('TurnView reply actions', () => {
+  const finished = {
+    kind: 'assistant' as const,
+    id: 'a1',
+    turnId: null,
+    parts: [
+      { kind: 'text' as const, text: 'First **part**' },
+      { kind: 'tool' as const, tool: { id: 't1', name: 'shell', context: null, args: null, argsText: null, status: 'done' as const, durationS: 1, summary: null, resultText: 'tool output', inlineDiff: null, progress: null } },
+      { kind: 'text' as const, text: 'Second part' },
+    ],
+    reasoning: '',
+    reasoningStartedAt: null,
+    reasoningEndedAt: null,
+    generatingTool: null,
+    status: 'complete' as const,
+    error: null,
+    applied: {},
+  }
+
+  it('copies the reply text as markdown, without tool output', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={finished} previous={userTurn} running={false} last /></AppContext.Provider>)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy reply' }))
+
+    expect(writeText).toHaveBeenCalledWith('First **part**\n\nSecond part')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+  })
+
+  it('retries a finished reply with the preceding user turn', async () => {
+    const retry = vi.fn(async () => undefined)
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const screen = render(() => <AppContext.Provider value={{ threads: { retry } } as unknown as App}><TurnView sessionId="s1" turn={finished} previous={userTurn} running={false} last /></AppContext.Provider>)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(retry).toHaveBeenCalledWith('s1', 'u1')
+  })
+
+  it('offers no retry while a turn is running', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const screen = render(() => <AppContext.Provider value={app}><TurnView sessionId="s1" turn={finished} previous={userTurn} running last /></AppContext.Provider>)
+
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeTruthy()
   })
 })
 })

@@ -9,15 +9,19 @@ import { ThreadRow } from './ThreadRow'
 export function ProjectGroup(props: { group: Group; order: string[]; now: number; onDelete: (id: string) => void }): JSX.Element {
   const app = useApp()
   const collapsed = () => app.ui.collapsedGroups().has(props.group.key)
+  const isActive = (sessionId: string) => {
+    const view = app.ui.view()
+    return view.kind === 'thread' && view.sessionId === sessionId
+  }
 
-  return <section class="px-2 py-1">
-    <button aria-expanded={!collapsed()} class="flex w-full items-center gap-2 px-1 py-1 text-left text-xs text-fg-muted" onClick={() => app.ui.toggleGroup(props.group.key)}>
-      <span class="shrink-0 font-medium text-fg">{props.group.label}</span>
-      <Show when={props.group.cwd}><span class="min-w-0 flex-1 truncate text-fg-muted">{props.group.cwd}</span></Show>
+  return <section class="px-2 pb-2">
+    <button aria-expanded={!collapsed()} class="flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg-subtle hover:text-fg-muted" onClick={() => app.ui.toggleGroup(props.group.key)}>
+      <span class="shrink-0 font-medium text-fg-muted">{props.group.label}</span>
+      <Show when={props.group.cwd}><span class="min-w-0 flex-1 truncate">{props.group.cwd}</span></Show>
       <Show when={collapsed()}><span class="ml-auto">{props.group.rows.length}</span></Show>
     </button>
     <Show when={!collapsed()}>
-      <div class="flex flex-col gap-px">
+      <div class="flex flex-col gap-0.5">
         <For each={props.group.rows}>{row => {
           const model = () => rowModel({
             row,
@@ -31,6 +35,7 @@ export function ProjectGroup(props: { group: Group; order: string[]; now: number
           return <ThreadRow
             row={row}
             model={model()}
+            active={isActive(row.session_id)}
             onOpen={() => {
               app.sessions.clearUnreadAway(row.session_id)
               app.ui.openThread(row.session_id)

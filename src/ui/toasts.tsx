@@ -3,11 +3,11 @@ import { onCleanup, type JSX } from 'solid-js'
 
 function show(kind: 'error' | 'info', message: string): void {
   const textClass = kind === 'error' ? 'text-danger' : 'text-fg'
-  Toast.toaster.show(props => <Toast.Toast toastId={props.toastId} class={`rounded-md border border-border bg-surface px-3 py-2 ${textClass}`} onKeyDown={event => {
+  Toast.toaster.show(props => <Toast.Toast toastId={props.toastId} class={`flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-[14px] shadow-lg ${textClass}`} onKeyDown={event => {
     if (event.key === 'Escape') event.stopPropagation()
   }}>
     <Toast.Description>{message}</Toast.Description>
-    <Toast.CloseButton class="ml-3 text-fg-muted">Close</Toast.CloseButton>
+    <Toast.CloseButton class="rounded-full px-2 py-0.5 text-fg-muted hover:bg-surface-2 hover:text-fg">Close</Toast.CloseButton>
   </Toast.Toast>)
 }
 
@@ -20,15 +20,15 @@ function UndoToast(props: { toastId: number; message: string; opts: { onUndo: ()
     }
   }
   onCleanup(() => settle(props.opts.onExpire))
-  return <Toast.Toast toastId={props.toastId} duration={props.opts.ms ?? 5_000} class="rounded-md border border-border bg-surface px-3 py-2 text-fg" onKeyDown={event => {
+  return <Toast.Toast toastId={props.toastId} duration={props.opts.ms ?? 5_000} class="flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-[14px] text-fg shadow-lg" onKeyDown={event => {
     if (event.key === 'Escape') event.stopPropagation()
   }}>
     <Toast.Description>{props.message}</Toast.Description>
-    <button class="mt-2 text-ink underline" onClick={() => {
+    <button class="rounded-full bg-ink px-3 py-1 text-bg" onClick={() => {
       settle(props.opts.onUndo)
       Toast.toaster.dismiss(props.toastId)
     }}>Undo</button>
-    <Toast.CloseButton class="ml-3 text-fg-muted">Close</Toast.CloseButton>
+    <Toast.CloseButton class="rounded-full px-2 py-0.5 text-fg-muted hover:bg-surface-2 hover:text-fg">Close</Toast.CloseButton>
   </Toast.Toast>
 }
 
@@ -47,5 +47,5 @@ export const toasts: Toasts = {
 }
 
 export function ToastRegion(): JSX.Element {
-  return <Toast.Region class="fixed right-3 bottom-3 z-50"><Toast.List /></Toast.Region>
+  return <Toast.Region class="fixed right-4 bottom-4 z-50"><Toast.List class="flex flex-col gap-2" /></Toast.Region>
 }

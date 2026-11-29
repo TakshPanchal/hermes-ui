@@ -170,20 +170,19 @@ export function Composer(props: { mode: 'existing'; sessionId: string } | { mode
     chips().forEach(chip => URL.revokeObjectURL(chip.previewUrl))
   })
 
-  return <div class="sticky bottom-0 border-t border-border bg-bg/95 px-6 pb-5 pt-3" onPaste={event => { const files = Array.from(event.clipboardData?.files ?? []); if (files.length) { event.preventDefault(); add(files) } }} onDrop={event => { event.preventDefault(); add(Array.from(event.dataTransfer?.files ?? [])) }} onDragOver={event => event.preventDefault()}>
-    <div class="mx-auto max-w-[72ch] rounded-xl border border-border bg-surface p-3 shadow-sm">
-      <Show when={chips().length > 0}><div class="mb-2 flex flex-wrap gap-2"><For each={chips()}>{chip => <ChipView chip={chip} onRetry={() => { const id = sessionId(); if (id) void upload(chip.id, id) }} onRemove={() => remove(chip.id)} />}</For></div></Show>
-      <textarea ref={textarea} data-composer-input="" data-testid="composer-input" class="max-h-[40vh] min-h-10 w-full resize-none bg-transparent outline-none" value={text()} placeholder="Message Hermes" onInput={event => { setText(event.currentTarget.value); resize() }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !currentThread()?.running) { event.preventDefault(); void send() } if (event.key === 'Escape' && !event.isComposing && currentThread()?.running) { event.preventDefault(); stop() } }} />
-      <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
+  return <div class="bg-bg px-4 pb-5 pt-1" onPaste={event => { const files = Array.from(event.clipboardData?.files ?? []); if (files.length) { event.preventDefault(); add(files) } }} onDrop={event => { event.preventDefault(); add(Array.from(event.dataTransfer?.files ?? [])) }} onDragOver={event => event.preventDefault()}>
+    <div class="relative mx-auto max-w-[768px] rounded-[28px] border border-field-border bg-field px-3 pb-2.5 pt-3 shadow-[0_2px_12px_oklch(0_0_0/0.07)]">
+      <Show when={chips().length > 0}><div class="mb-2 flex flex-wrap gap-2 px-1"><For each={chips()}>{chip => <ChipView chip={chip} onRetry={() => { const id = sessionId(); if (id) void upload(chip.id, id) }} onRemove={() => remove(chip.id)} />}</For></div></Show>
+      <textarea ref={textarea} data-composer-input="" data-testid="composer-input" class="block max-h-[40vh] min-h-11 w-full resize-none bg-transparent px-2 text-[16px] leading-relaxed outline-none placeholder:text-fg-subtle" value={text()} placeholder="Message Hermes" onInput={event => { setText(event.currentTarget.value); resize() }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !currentThread()?.running) { event.preventDefault(); void send() } if (event.key === 'Escape' && !event.isComposing && currentThread()?.running) { event.preventDefault(); stop() } }} />
+      <div class="mt-1 flex items-center gap-1">
         <input ref={input} class="hidden" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={event => { add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = '' }} />
-        <button type="button" class="rounded-md p-1 text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Attach images" onClick={() => input?.click()}><Icon name="paperclip" /></button>
+        <button type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Attach images" title="Attach images (you can also paste or drop them)" onClick={() => input?.click()}><Icon name="plus" class="h-5 w-5" /></button>
+        <div class="flex-1" />
+        <Show when={currentThread()?.outbox.length}><span class="px-2 text-[13px] text-fg-muted">will send when reconnected</span></Show>
         <ModelPicker choices={app.models.choices()} value={currentSelection()} onChange={next => void chooseModel(next)} confirmation={pendingSwitch()?.message ?? null} onConfirm={confirmModel} onCancel={() => setPendingSwitch(null)} />
         <ReasoningPicker levels={levels()} value={currentThread()?.reasoningEffort ?? reasoning()} onChange={value => void chooseReasoning(value)} />
-        <div class="flex-1" />
-        <Show when={currentThread()?.outbox.length}><span class="text-xs text-fg-muted">will send when reconnected</span></Show>
-        <button type="button" class="rounded-md bg-ink px-3 py-1 text-bg disabled:opacity-40" aria-label={currentThread()?.running ? 'Stop' : 'Send'} disabled={sending() || (!currentThread()?.running && !canSend(text(), chips(), props.mode))} onClick={() => currentThread()?.running ? stop() : void send()}>{currentThread()?.running ? <Icon name="stop" /> : <Icon name="send" />}</button>
+        <button type="button" class="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink text-bg transition-opacity duration-150 disabled:opacity-25" aria-label={currentThread()?.running ? 'Stop' : 'Send'} disabled={sending() || (!currentThread()?.running && !canSend(text(), chips(), props.mode))} onClick={() => currentThread()?.running ? stop() : void send()}>{currentThread()?.running ? <Icon name="stop" class="h-3.5 w-3.5 fill-current" /> : <Icon name="arrow-up" class="h-[18px] w-[18px]" />}</button>
       </div>
-      <div class="mt-2 text-xs text-fg-muted">Paste or drop images here</div>
     </div>
   </div>
 }
