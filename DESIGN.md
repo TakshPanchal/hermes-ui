@@ -30,7 +30,7 @@ User messages sit right-aligned in a rounded `--surface` bubble at most 70% wide
 
 ## Sidebar
 
-New thread and Search threads are full-width rows at the top. Project groups are small muted labels. Thread rows reserve their trailing space for a compact `⋯` action trigger only while hovered or focused; its accessible name is “Thread actions.” Before stored threads hydrate, the sidebar shows a muted “Loading threads…” state instead of an empty history.
+New thread and Search threads are full-width rows at the top. Project groups are small muted labels that show only the project name: the folder name, extended with parent folders only when two projects would share a name, and “Home” for the home folder. The full path (with `~` for home) lives in the tooltip and in the thread header. Thread rows reserve their trailing space for a compact `⋯` action trigger only while hovered or focused; its accessible name is “Thread actions.” Before stored threads hydrate, the sidebar shows a muted “Loading threads…” state instead of an empty history.
 
 ## Motion and prohibitions
 

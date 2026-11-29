@@ -316,12 +316,12 @@ describe('Composer', () => {
   })
 
   it('lists recent cwds and sends the typed new-thread path', async () => {
-    const setup = makeApp({ recentCwds: ['/recent'] })
+    const setup = makeApp({ recentCwds: ['/work/recent'] })
     const result = render(() => <AppContext.Provider value={setup.value}><NewThread cwd={null} /></AppContext.Provider>)
 
-    await fireEvent.click(result.getByText('/recent'))
+    await fireEvent.click(result.getByRole('button', { name: 'recent' }))
     const path = result.getByLabelText('Project path') as HTMLInputElement
-    expect(path.value).toBe('/recent')
+    expect(path.value).toBe('/work/recent')
     await fireEvent.input(path, { target: { value: '/typed' } })
     await fireEvent.input(result.getByTestId('composer-input'), { target: { value: 'message' } })
     await fireEvent.keyDown(result.getByTestId('composer-input'), { key: 'Enter' })

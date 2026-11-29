@@ -1,6 +1,7 @@
 import type { App } from '../../app-context'
 import { deleteWithUndo } from '../sidebar/ThreadRow'
 import { cwdForNewThread } from '../../lib/new-thread-cwd'
+import { displayPath } from '../../state/sessions'
 
 export interface PaletteCommand {
   id: string
@@ -42,7 +43,7 @@ export function buildCommands(app: App): PaletteCommand[] {
     const path = group.cwd ?? group.key
     if (!newest || projectPaths.has(path)) continue
     projectPaths.add(path)
-    commands.push({ id: `jump:${group.key}`, label: `Jump to project: ${group.label}`, detail: group.cwd ?? undefined, run: () => app.ui.openThread(newest.session_id) })
+    commands.push({ id: `jump:${group.key}`, label: `Jump to project: ${group.label}`, detail: group.cwd ? displayPath(group.cwd) : undefined, run: () => app.ui.openThread(newest.session_id) })
   }
   commands.push({ id: 'toggle-sidebar', label: 'Toggle sidebar', hint: '⌘B', run: () => app.ui.toggleSidebar() })
   return commands

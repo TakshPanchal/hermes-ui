@@ -1,7 +1,7 @@
 import { batch, createMemo, createSignal, getOwner, onCleanup } from 'solid-js'
 import { DisconnectedError, RpcError, TimeoutError, type GatewayClientLike } from '../gateway/client'
 import type { SessionRow } from './types'
-import { finishedWhileAway, groupByCwd, mergeFeeds, rankLocal, type ProjectGroup } from './sessions'
+import { finishedWhileAway, groupByCwd, mergeFeeds, normalizeCwd, rankLocal, type ProjectGroup } from './sessions'
 
 export interface SessionsStore {
   rows(): SessionRow[]
@@ -174,7 +174,7 @@ export function createSessionsStore(deps: {
     },
     patch: (sessionId, fields) => setStored(rows => rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row)),
     insert: row => setStored(rows => [row, ...rows.filter(current => current.session_id !== row.session_id)]),
-    recentCwds: limit => [...new Set(merged().map(row => row.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.trim() !== ''))].slice(0, limit),
+    recentCwds: limit => [...new Set(merged().map(row => row.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.trim() !== '').map(normalizeCwd))].slice(0, limit),
     loadError,
     dispose,
   }

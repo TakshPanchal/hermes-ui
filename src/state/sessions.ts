@@ -29,10 +29,38 @@ export function mergeFeeds(stored: SessionRow[], live: SessionRow[]): SessionRow
   return [...byId.values()].sort((a, b) => rowActivity(b) - rowActivity(a))
 }
 
+const HOME_DIR = /^\/(?:Users|home)\/[^/]+$|^\/root$/
+
+/** Collapses macOS `/private` aliases and trailing slashes so one folder forms one project. */
+export function normalizeCwd(cwd: string): string {
+  const trimmed = cwd.length > 1 ? cwd.replace(/\/+$/, '') : cwd
+  return trimmed.replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, '')
+}
+
+export function displayPath(cwd: string): string {
+  return cwd.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~')
+}
+
+/** Names each project by its folder, adding parent folders only where two projects would share a name. */
+export function projectLabels(cwds: readonly string[]): Map<string, string> {
+  const segments = new Map(cwds.filter(cwd => !HOME_DIR.test(cwd)).map(cwd => [cwd, cwd.split('/').filter(Boolean)]))
+  const suffix = (parts: string[], depth: number) => parts.slice(-depth).join('/')
+  const labels = new Map<string, string>()
+  for (const cwd of cwds) {
+    const parts = segments.get(cwd)
+    if (!parts) { labels.set(cwd, 'Home'); continue }
+    if (parts.length === 0) { labels.set(cwd, '/'); continue }
+    let depth = 1
+    while (depth < parts.length && [...segments].some(([other, otherParts]) => other !== cwd && suffix(otherParts, depth) === suffix(parts, depth))) depth++
+    labels.set(cwd, suffix(parts, depth))
+  }
+  return labels
+}
+
 export function groupByCwd(rows: SessionRow[]): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
   for (const row of rows) {
-    const cwd = row.cwd || null
+    const cwd = row.cwd ? normalizeCwd(row.cwd) : null
     const key = cwd ?? '∅'
     const existing = groups.get(key)
     if (existing) {
@@ -40,9 +68,10 @@ export function groupByCwd(rows: SessionRow[]): ProjectGroup[] {
       existing.newest = Math.max(existing.newest, rowActivity(row))
       continue
     }
-    const label = cwd ? (cwd.split('/').filter(Boolean).at(-1) ?? cwd) : 'No project'
-    groups.set(key, { key, cwd, label, rows: [row], newest: rowActivity(row) })
+    groups.set(key, { key, cwd, label: 'No project', rows: [row], newest: rowActivity(row) })
   }
+  const labels = projectLabels([...groups.values()].flatMap(group => group.cwd ? [group.cwd] : []))
+  for (const group of groups.values()) if (group.cwd) group.label = labels.get(group.cwd)!
   return [...groups.values()].sort((a, b) => b.newest - a.newest)
 }
 

@@ -1,7 +1,7 @@
 import { For, Show, type JSX } from 'solid-js'
 import { useApp } from '../../app-context'
 import { IS_MAC } from '../../lib/keys'
-import type { ProjectGroup as Group } from '../../state/sessions'
+import { displayPath, type ProjectGroup as Group } from '../../state/sessions'
 import { toasts } from '../toasts'
 import { rowModel } from './row-model'
 import { ThreadRow } from './ThreadRow'
@@ -15,10 +15,9 @@ export function ProjectGroup(props: { group: Group; order: string[]; now: number
   }
 
   return <section class="px-2 pb-2">
-    <button aria-expanded={!collapsed()} class="flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg-subtle hover:text-fg-muted" onClick={() => app.ui.toggleGroup(props.group.key)}>
-      <span class="shrink-0 font-medium text-fg-muted">{props.group.label}</span>
-      <Show when={props.group.cwd}><span class="min-w-0 flex-1 truncate">{props.group.cwd}</span></Show>
-      <Show when={collapsed()}><span class="ml-auto">{props.group.rows.length}</span></Show>
+    <button aria-expanded={!collapsed()} title={props.group.cwd ? displayPath(props.group.cwd) : undefined} class="flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg-subtle hover:text-fg-muted" onClick={() => app.ui.toggleGroup(props.group.key)}>
+      <span class="min-w-0 flex-1 truncate font-medium text-fg-muted">{props.group.label}</span>
+      <Show when={collapsed()}><span>{props.group.rows.length}</span></Show>
     </button>
     <Show when={!collapsed()}>
       <div class="flex flex-col gap-0.5">
