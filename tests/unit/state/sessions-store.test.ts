@@ -1,0 +1,264 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { DisconnectedError, TimeoutError, type GatewayClientLike } from '../../../src/gateway/client'
+import type { SessionRow } from '../../../src/state/types'
+import { createSessionsStore } from '../../../src/state/sessions-store'
+
+interface ListFixture {
+  sessions: SessionRow[]
+  scope: 'stored' | 'live'
+  next_cursor?: string | null
+}
+
+const storedFixture = JSON.parse(readFileSync(join(process.cwd(), 'tests/fixtures/gateway/list-stored-picker.json'), 'utf8')) as ListFixture
+const liveFixture = JSON.parse(readFileSync(join(process.cwd(), 'tests/fixtures/gateway/list-live.json'), 'utf8')) as ListFixture
+const storedPage = { ...storedFixture.sessions[0]!, session_id: 'fixture-page-6', id: 'fixture-page-6', title: 'Page six' }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(resolvePromise => { resolve = resolvePromise })
+  return { promise, resolve }
+}
+
+function fakeClient(): GatewayClientLike & { emitReady(): void; emitChanged(): void; calls: unknown[]; setLiveRows(rows: SessionRow[]): void; setStoredRows(rows: SessionRow[]): void } {
+  const ready = new Set<(info: { replayEpoch: string; previousReplayEpoch: string | null; reconnected: boolean }) => void>()
+  const events = new Set<(event: never) => void>()
+  const calls: unknown[] = []
+  let storedRows = storedFixture.sessions
+  let liveRows = liveFixture.sessions
+  return {
+    status: 'ready', calls,
+    request: async (method, params) => {
+      calls.push({ method, params })
+      const list = params as { scope?: 'stored' | 'live'; cursor?: string | null; query?: string | null }
+      if (method === 'session.list' && list.scope === 'stored') {
+        if (list.cursor) return { sessions: [storedPage], scope: 'stored', next_cursor: null } as never
+        if (list.query) return { sessions: [storedRows[0]!], scope: 'stored', next_cursor: null } as never
+        return { sessions: storedRows, scope: 'stored', next_cursor: 'next' } as never
+      }
+      return { sessions: liveRows, scope: 'live', next_cursor: null } as never
+    },
+    onEvent(handler) { events.add(handler as (event: never) => void); return () => events.delete(handler as (event: never) => void) },
+    onStatus() { return () => undefined },
+    onReady(handler) { ready.add(handler); return () => ready.delete(handler) },
+    emitReady() { for (const handler of ready) handler({ replayEpoch: 'r1', previousReplayEpoch: null, reconnected: false }) },
+    emitChanged() { for (const handler of events) handler({ type: 'sessions.changed', session_id: '' } as never) },
+    setLiveRows(rows) { liveRows = rows },
+    setStoredRows(rows) { storedRows = rows },
+  }
+}
+
+describe('createSessionsStore', () => {
+  it('loads recorded feeds, pages, searches, hides, and patches stored rows', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    await store.refresh()
+    expect(store.rows().map(item => item.session_id)).toEqual([
+      'fixture-session-1', 'fixture-session-2', 'fixture-session-3', 'fixture-session-4', 'fixture-session-5',
+    ])
+    expect(store.hasMore()).toBe(true)
+    await store.loadMore()
+    expect(store.rows().map(item => item.session_id)).toContain('fixture-page-6')
+    expect((await store.search('fixture')).map(item => item.session_id)).toContain('fixture-session-1')
+    store.hide('fixture-session-1')
+    expect(store.row('fixture-session-1')).toBeUndefined()
+    store.unhide('fixture-session-1')
+    store.patch('fixture-session-1', { title: 'Renamed' })
+    expect(store.row('fixture-session-1')?.title).toBe('Renamed')
+    store.dispose()
+  })
+
+  it('marks stored data hydrated after its first successful refresh', async () => {
+    const store = createSessionsStore({ client: fakeClient(), attachedIds: () => [], pollMs: 0 })
+
+    expect(store.hydrated()).toBe(false)
+    await store.refresh()
+    expect(store.hydrated()).toBe(true)
+    store.dispose()
+  })
+
+  it('keeps only nonblank stored CWDs when live rows omit stored fields', async () => {
+    const client = fakeClient()
+    client.setStoredRows([
+      { ...storedFixture.sessions[0]!, session_id: 'stored-null', id: 'stored-null', title: '', cwd: null },
+      { ...storedFixture.sessions[1]!, session_id: 'stored-cwd', id: 'stored-cwd', cwd: '/tmp/recent' },
+    ])
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, session_id: 'live-omitted', id: 'live-omitted', title: '' }])
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+
+    await store.refresh()
+
+    expect(store.recentCwds(8)).toEqual(['/tmp/recent'])
+    store.dispose()
+  })
+
+  it('marks a failed initial refresh and clears the error after retrying', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    const request = vi.spyOn(client, 'request').mockRejectedValueOnce(new TimeoutError('session.list'))
+
+    await expect(store.refresh()).rejects.toBeInstanceOf(TimeoutError)
+    expect(store.loadError()).toBe(true)
+
+    request.mockRestore()
+    await store.refresh()
+    expect(store.loadError()).toBe(false)
+    store.dispose()
+  })
+
+  it('marks a live session that finishes while away as unread', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, running: true }])
+    await store.refresh()
+    client.setLiveRows([])
+    await store.refresh()
+    expect(store.isUnreadAway('fixture-session-1')).toBe(true)
+    store.clearUnreadAway('fixture-session-1')
+    expect(store.isUnreadAway('fixture-session-1')).toBe(false)
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, running: true }])
+    await store.refresh()
+    client.setLiveRows([])
+    await store.refresh()
+    store.drop('fixture-session-1')
+    expect(store.isUnreadAway('fixture-session-1')).toBe(false)
+    store.dispose()
+  })
+
+  it('prefers an attached thread running predicate over live rows', async () => {
+    const client = fakeClient()
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, running: false }])
+    let attached: boolean | null = true
+    const store = createSessionsStore({ client, attachedIds: () => ['fixture-session-1'], threadRunning: () => attached, pollMs: 0 })
+
+    await store.refresh()
+
+    expect(store.isRunning('fixture-session-1')).toBe(true)
+    attached = false
+    expect(store.isRunning('fixture-session-1')).toBe(false)
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, running: true }])
+    await store.refresh()
+    attached = null
+    expect(store.isRunning('fixture-session-1')).toBe(true)
+    store.dispose()
+  })
+
+  it('refreshes all feeds for unscoped changes and readiness', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    client.emitChanged()
+    expect(client.calls).toHaveLength(2)
+    client.emitReady()
+    expect(client.calls).toHaveLength(4)
+    store.dispose()
+  })
+
+  it('only polls a visible live feed when polling is enabled', async () => {
+    vi.useFakeTimers()
+    try {
+      const disabledClient = fakeClient()
+      const disabledStore = createSessionsStore({ client: disabledClient, attachedIds: () => [] })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(disabledClient.calls).toHaveLength(0)
+      disabledStore.dispose()
+
+      const client = fakeClient()
+      const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 25, isVisible: () => true })
+      await vi.advanceTimersByTimeAsync(25)
+      expect(client.calls).toEqual([{ method: 'session.list', params: { scope: 'live', limit: 200 } }])
+      store.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the newest refresh when an older feed response resolves last', async () => {
+    const firstStored = deferred<ListFixture>()
+    const firstLive = deferred<ListFixture>()
+    const secondStored = deferred<ListFixture>()
+    const secondLive = deferred<ListFixture>()
+    const pending = [firstStored, firstLive, secondStored, secondLive]
+    const client: GatewayClientLike = {
+      status: 'ready',
+      request: () => pending.shift()!.promise as never,
+      onEvent: () => () => undefined,
+      onStatus: () => () => undefined,
+      onReady: () => () => undefined,
+    }
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    const first = store.refresh()
+    const second = store.refresh()
+    secondStored.resolve({ sessions: [{ ...storedFixture.sessions[1]!, title: 'Second refresh' }], scope: 'stored', next_cursor: null })
+    secondLive.resolve({ sessions: [], scope: 'live' })
+    await second
+    firstStored.resolve({ sessions: [{ ...storedFixture.sessions[0]!, title: 'First refresh' }], scope: 'stored', next_cursor: null })
+    firstLive.resolve({ sessions: [], scope: 'live' })
+    await first
+    expect(store.rows().map(row => row.title)).toEqual(['Second refresh'])
+    store.dispose()
+  })
+
+  it('merges live state into remote search results and excludes hidden rows', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    client.setLiveRows([{ ...liveFixture.sessions[0]!, running: true }])
+    await store.refresh()
+    expect((await store.search('fixture')).find(row => row.session_id === 'fixture-session-1')?.running).toBe(true)
+    store.hide('fixture-session-1')
+    expect((await store.search('fixture')).some(row => row.session_id === 'fixture-session-1')).toBe(false)
+    store.dispose()
+  })
+
+  it('keeps its state when event and readiness refreshes fail', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    await store.refresh()
+    const request = vi.spyOn(client, 'request').mockRejectedValue(new DisconnectedError())
+    client.emitChanged()
+    client.emitReady()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+    expect(store.rows().map(row => row.session_id)).toContain('fixture-session-1')
+    request.mockRestore()
+    store.dispose()
+  })
+
+  it('reports background programming errors', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    const error = new TypeError('unexpected session shape')
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(client, 'request').mockRejectedValue(error)
+
+    client.emitChanged()
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith('Could not refresh sessions', error))
+    report.mockRestore()
+    store.dispose()
+  })
+
+  it('preserves remote search order without injecting live-only rows', async () => {
+    const liveOnly = { ...liveFixture.sessions[2]!, session_id: 'live-only', id: 'live-only', title: 'Does not match' }
+    const liveRows = [{ ...liveFixture.sessions[0]!, running: true }, liveOnly]
+    const remoteRows = [storedFixture.sessions[1]!, storedFixture.sessions[0]!]
+    const client: GatewayClientLike = {
+      status: 'ready',
+      request: async (method, params) => {
+        const list = params as { scope?: 'stored' | 'live'; query?: string | null }
+        if (method === 'session.list' && list.scope === 'stored') {
+          return { sessions: list.query ? remoteRows : storedFixture.sessions, scope: 'stored', next_cursor: null } as never
+        }
+        return { sessions: liveRows, scope: 'live' } as never
+      },
+      onEvent: () => () => undefined,
+      onStatus: () => () => undefined,
+      onReady: () => () => undefined,
+    }
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+    await store.refresh()
+    const results = await store.search('needle')
+    expect(results.map(row => row.session_id)).toEqual(['fixture-session-2', 'fixture-session-1'])
+    expect(results[1]?.running).toBe(true)
+    store.dispose()
+  })
+})

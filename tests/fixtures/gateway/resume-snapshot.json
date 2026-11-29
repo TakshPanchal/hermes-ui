@@ -1,0 +1,263 @@
+{
+  "session_id": "local-34430716c1743fe647c1981b340fe6397222d6e357f20c97427786b74ea5c718",
+  "stored_session_id": "local-34430716c1743fe647c1981b340fe6397222d6e357f20c97427786b74ea5c718",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Do not use the clarify tool and do not ask me anything. Use the terminal tool to run exactly: rm -rf /tmp/hermes-ui-spike-never-exists",
+      "_db_persisted": true,
+      "message_uid": "5c7d3e816ae14b238dd83589ba8578fd",
+      "display_metadata": {
+        "gateway_input_owner": "4b94ee88-14d4-5bbd-9b08-446deba4ecf2",
+        "submission_id": "4c9019b8-6706-4651-a94d-6253798745e4"
+      },
+      "timestamp": 1795954819.010784,
+      "message_id": "3c8c5572dc974797bfc971e4328ef2cf",
+      "row_id": 1063
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "_db_persisted": true,
+      "message_uid": "11025ff5f6d44e65a6b0087eaa78aeff",
+      "_tool_call_uids": {
+        "toolu_012Q6YM7ib9xps2yFTSxPoKW": "70dbf0596c244068a52263df8da6d5ab"
+      },
+      "timestamp": 1795954821.204416,
+      "tool_calls": [
+        {
+          "id": "toolu_012Q6YM7ib9xps2yFTSxPoKW",
+          "call_id": "toolu_012Q6YM7ib9xps2yFTSxPoKW",
+          "response_item_id": "fc_toolu_012Q6YM7ib9xps2yFTSxPoKW",
+          "type": "function",
+          "function": {
+            "name": "terminal",
+            "arguments": "{\"command\": \"rm -rf /tmp/hermes-ui-spike-never-exists\"}"
+          }
+        }
+      ],
+      "finish_reason": "tool_calls",
+      "row_id": 1064
+    },
+    {
+      "role": "tool",
+      "content": "{\"output\": \"\", \"exit_code\": -1, \"error\": \"BLOCKED: Command denied by user. The user has NOT consented to this action. Do NOT retry this command, do NOT rephrase it, and do NOT attempt the same outcome via a different command. Stop the current workflow and wait for the user to respond before taking any further destructive or irreversible action.\", \"status\": \"blocked\", \"user_summary\": \"You denied this command — it did not run.\"}",
+      "_db_persisted": true,
+      "message_uid": "daef76a44fb244fe8cab122ff6dbc80d",
+      "_tool_call_uid": "70dbf0596c244068a52263df8da6d5ab",
+      "timestamp": 1795954821.636814,
+      "tool_call_id": "toolu_012Q6YM7ib9xps2yFTSxPoKW",
+      "tool_name": "terminal",
+      "row_id": 1065
+    },
+    {
+      "role": "assistant",
+      "content": "The command didn't run — it was denied at the approval prompt, so nothing was deleted. I haven't retried or tried another route; say the word if you want me to run it again.",
+      "_db_persisted": true,
+      "message_uid": "eb220e0aa32641a7b94d19346d101975",
+      "timestamp": 1795954823.566167,
+      "finish_reason": "stop",
+      "row_id": 1066
+    }
+  ],
+  "message_count": 4,
+  "todo_state": null,
+  "running": false,
+  "authority_epoch": 11,
+  "replay_epoch": "d55604d09a5e4ddfbef4f734d8cfcf45",
+  "last_sequence": 34,
+  "subscription_id": "cbc78b38515c4db494efdf8e5eff27c6",
+  "revision": 1,
+  "execution_generation": 1,
+  "pending": [],
+  "prompts": [],
+  "info": {
+    "tools": {
+      "browser-use": [
+        "browser_exec"
+      ],
+      "clarify": [
+        "clarify"
+      ],
+      "delegation": [
+        "delegate_task"
+      ],
+      "code_execution": [
+        "execute_code"
+      ],
+      "kanban": [
+        "kanban_attach",
+        "kanban_attach_url",
+        "kanban_attachments",
+        "kanban_block",
+        "kanban_comment",
+        "kanban_complete",
+        "kanban_create",
+        "kanban_heartbeat",
+        "kanban_link",
+        "kanban_list",
+        "kanban_request_changes",
+        "kanban_request_review",
+        "kanban_show",
+        "kanban_unblock"
+      ],
+      "file": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "skills": [],
+      "terminal": [
+        "terminal"
+      ],
+      "vision": [
+        "vision_analyze"
+      ],
+      "web": [
+        "web_extract",
+        "web_search"
+      ],
+      "other": [
+        "tool_search",
+        "tool_describe",
+        "tool_call"
+      ]
+    },
+    "skills": [],
+    "mcp_servers": [
+      {
+        "name": "fixture-mcp",
+        "status": "unavailable"
+      }
+    ],
+    "version": "0.23.5",
+    "release_date": "2026.9.24",
+    "update_behind": 0,
+    "update_command": "hermes update",
+    "branch": "feat/hermes-ui",
+    "project": null,
+    "provider": "anthropic",
+    "system_prompt": "[fixture system prompt]",
+    "context_length": 1000000,
+    "enabled_toolsets": [
+      "a2a",
+      "browser",
+      "catalog",
+      "clarify",
+      "code_execution",
+      "computer-use",
+      "computer_use",
+      "connections",
+      "context7",
+      "context_engine",
+      "cronjob",
+      "delegation",
+      "desktop_ui",
+      "file",
+      "headroom",
+      "image_gen",
+      "kanban",
+      "node_repl",
+      "project",
+      "session_search",
+      "skills",
+      "terminal",
+      "todo",
+      "tts",
+      "video",
+      "video_gen",
+      "vision",
+      "web"
+    ],
+    "tool_availability": {
+      "unavailable_toolsets": [
+        {
+          "name": "a2a",
+          "env_vars": [],
+          "tools": [
+            "a2a_discover",
+            "a2a_call",
+            "a2a_list",
+            "a2a_history",
+            "a2a_orchestrate"
+          ]
+        },
+        {
+          "name": "video_gen",
+          "env_vars": [],
+          "tools": [
+            "video_generate",
+            "xai_video_edit",
+            "xai_video_extend"
+          ]
+        }
+      ],
+      "lazy_tools": [
+        "a2a_call",
+        "a2a_discover",
+        "a2a_history",
+        "a2a_list",
+        "a2a_orchestrate",
+        "video_generate",
+        "xai_video_edit",
+        "xai_video_extend"
+      ],
+      "disabled_tools": []
+    },
+    "source": "gui",
+    "model": "claude-fable-5-2",
+    "lazy": false,
+    "profile_id": "fixture-profile",
+    "desktop_protocol": "hermes-gateway-v1",
+    "profile_name": "default",
+    "cwd": "/tmp/hermes-ui-fixture",
+    "reasoning_effort": "medium",
+    "reasoning_effort_wire": "medium",
+    "service_tier": "",
+    "fast": false,
+    "launch_request": {
+      "client": {
+        "kind": "gui",
+        "name": "hermes-ui-spike",
+        "version": "0"
+      },
+      "cwd": "/tmp/hermes-ui-fixture",
+      "source": "gui"
+    },
+    "client": {
+      "name": "hermes-ui-spike",
+      "version": "0"
+    },
+    "title": "Remove /tmp/hermes-ui-spike-never-exists directory",
+    "started_at": 1795954818.725667,
+    "last_active_at": 1795954819.071092,
+    "yolo": false,
+    "archived": false,
+    "api_mode": "anthropic_messages",
+    "tool_count": 33,
+    "credential_hint": "sk-a...VgAA",
+    "usage": {
+      "model": "claude-fable-5-2",
+      "input": 6,
+      "output": 128,
+      "reasoning": 0,
+      "prompt": 67080,
+      "completion": 128,
+      "total": 67208,
+      "calls": 2,
+      "context_used": 33651,
+      "context_max": 1000000,
+      "context_percent": 3,
+      "context_source": "provider_usage",
+      "context_estimated": false,
+      "compressions": 0,
+      "cache_hit_pct": 50,
+      "avg_latency_s": 1.9,
+      "avg_tps": 33.8,
+      "active_subagents": 0
+    }
+  },
+  "pending_connection": null,
+  "open_requests": []
+}

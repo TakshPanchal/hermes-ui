@@ -1,0 +1,146 @@
+import { cleanup, fireEvent, render, screen as domScreen } from '@solidjs/testing-library'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { App } from '../../../src/app-context'
+import { toasts } from '../../../src/ui/toasts'
+import { deleteWithUndo, ThreadRow } from '../../../src/ui/sidebar/ThreadRow'
+
+const row = { session_id: 's1', id: 's1', title: 'Original', source: null, started_at: 0, message_count: 0, running: false }
+const model = { glyph: 'none' as const, line2: 'gpt · now', shortcut: '⌘1', canDelete: true }
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn())
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('ThreadRow', () => {
+  it('focuses after F2 and saves with Enter without opening', async () => {
+    const rename = vi.fn()
+    const open = vi.fn()
+    const screen = render(() => <ThreadRow row={row} model={model} onOpen={open} onRename={rename} onDelete={vi.fn()} />)
+    expect(screen.getByTestId('thread-row').getAttribute('data-session-id')).toBe('s1')
+    const button = screen.getByRole('button', { name: /original/i })
+    await fireEvent.keyDown(button, { key: 'F2' })
+    await Promise.resolve()
+    const input = screen.getByDisplayValue('Original') as HTMLInputElement
+    expect(document.activeElement).toBe(input)
+    input.value = 'Renamed'
+    await fireEvent.input(input)
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await Promise.resolve()
+    expect(rename).toHaveBeenCalledWith('Renamed')
+    expect(open).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('uses the preview as a fallback title for untitled threads', () => {
+    const screen = render(() => <ThreadRow row={{ ...row, title: '', preview: 'Last message' }} model={model} onOpen={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />)
+
+    expect(screen.getByText('Last message')).toBeTruthy()
+  })
+
+  it('focuses after its rename event and absorbs Escape', async () => {
+    const screen = render(() => <ThreadRow row={row} model={model} onOpen={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />)
+    window.dispatchEvent(new CustomEvent('hermes-ui:rename', { detail: { sessionId: 's1' } }))
+    await Promise.resolve()
+    const input = screen.getByDisplayValue('Original')
+    expect(document.activeElement).toBe(input)
+    const unpreventedAtWindow = vi.fn()
+    const controller = new AbortController()
+    window.addEventListener('keydown', event => {
+      if (!event.defaultPrevented) unpreventedAtWindow()
+    }, { signal: controller.signal })
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    controller.abort()
+    expect(unpreventedAtWindow).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /original/i }))
+  })
+
+  it('keeps the rename input focused after the menu closes', async () => {
+    vi.useFakeTimers()
+    const screen = render(() => <ThreadRow row={row} model={model} onOpen={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />)
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Thread actions' }), { key: 'Enter' })
+    await vi.runAllTimersAsync()
+    await fireEvent.keyDown(domScreen.getByText('Rename'), { key: 'Enter' })
+    await vi.runAllTimersAsync()
+    const input = screen.getByDisplayValue('Original')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('exposes a disabled delete action while the session is running', () => {
+    const screen = render(() => <ThreadRow row={row} model={{ ...model, canDelete: false }} onOpen={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />)
+    expect(screen.getByTitle('Stop the turn first').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('hides the shortcut while the row action menu is open', async () => {
+    const screen = render(() => <ThreadRow row={row} model={model} onOpen={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />)
+
+    const trigger = screen.getByRole('button', { name: 'Thread actions' })
+    expect(screen.getByText('⌘1')).toBeTruthy()
+    expect(trigger.textContent).toBe('⋯')
+    expect(trigger.className).toContain('absolute')
+    expect(trigger.className).toContain('right-2')
+    await fireEvent.keyDown(trigger, { key: 'Enter' })
+    expect(screen.getByText('Original').parentElement?.classList.contains('pr-7')).toBe(true)
+    expect(screen.queryByText('⌘1')).toBeNull()
+  })
+})
+
+describe('deleteWithUndo', () => {
+  function appForDelete(remove: (sessionId: string) => Promise<void>) {
+    const sessions = {
+      groups: vi.fn(() => [{ key: 'project', cwd: null, label: 'Project', newest: 0, rows: [{ session_id: 's2' }] }]),
+      hide: vi.fn(),
+      unhide: vi.fn(),
+      drop: vi.fn(),
+    }
+    const app = {
+      sessions,
+      threads: { remove },
+      ui: {
+        collapsedGroups: vi.fn(() => new Set<string>()),
+        view: vi.fn(() => ({ kind: 'thread' as const, sessionId: 's1' })),
+        openThread: vi.fn(),
+        openNew: vi.fn(),
+      },
+    } as unknown as App
+    return { app, sessions }
+  }
+
+  it('hides then restores a thread when undo is selected', () => {
+    const undo = vi.spyOn(toasts, 'undo')
+    const { app, sessions } = appForDelete(vi.fn())
+    deleteWithUndo(app, 's1')
+    const options = undo.mock.calls[0]?.[1]
+    expect(sessions.hide).toHaveBeenCalledWith('s1')
+    options?.onUndo()
+    expect(sessions.unhide).toHaveBeenCalledWith('s1')
+  })
+
+  it('removes and drops a thread when undo expires', async () => {
+    const undo = vi.spyOn(toasts, 'undo')
+    const remove = vi.fn().mockResolvedValue(undefined)
+    const { app, sessions } = appForDelete(remove)
+    deleteWithUndo(app, 's1')
+    undo.mock.calls[0]?.[1]?.onExpire()
+    await Promise.resolve()
+    expect(remove).toHaveBeenCalledWith('s1')
+    expect(sessions.drop).toHaveBeenCalledWith('s1')
+  })
+
+  it('restores and reports a thread when removal fails', async () => {
+    const undo = vi.spyOn(toasts, 'undo')
+    const error = vi.spyOn(toasts, 'error')
+    const { app, sessions } = appForDelete(vi.fn().mockRejectedValue(new Error('gone')))
+    deleteWithUndo(app, 's1')
+    undo.mock.calls[0]?.[1]?.onExpire()
+    await Promise.resolve()
+    expect(sessions.unhide).toHaveBeenCalledWith('s1')
+    expect(error).toHaveBeenCalledWith('gone')
+  })
+})

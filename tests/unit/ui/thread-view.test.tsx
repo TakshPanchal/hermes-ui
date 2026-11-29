@@ -1,0 +1,240 @@
+import { cleanup, fireEvent, render } from '@solidjs/testing-library'
+import { createSignal } from 'solid-js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppContext, type App } from '../../../src/app-context'
+import type { ThreadState } from '../../../src/state/types'
+import { toasts } from '../../../src/ui/toasts'
+import { ThreadView } from '../../../src/ui/thread/ThreadView'
+
+// Composer behavior is covered in composer.test.tsx; these tests isolate transcript rendering.
+vi.mock('../../../src/ui/composer/Composer', () => ({ Composer: () => null }))
+
+const thread: ThreadState = {
+  sessionId: 's1',
+  storedId: 's1',
+  subscriptionId: null,
+  revision: 0,
+  executionGeneration: 0,
+  replayEpoch: '',
+  lastSequence: 0,
+  title: 'History',
+  cwd: null,
+  model: null,
+  provider: null,
+  reasoningEffort: null,
+  turns: [],
+  running: false,
+  prompts: [],
+  error: null,
+  unread: true,
+  outbox: [],
+}
+
+function pendingThreadApp() {
+  let resolveResume!: () => void
+  const open = vi.fn(() => new Promise<void>(resolve => { resolveResume = resolve }))
+  const [current, setCurrent] = createSignal<ThreadState>()
+  const resume = () => {
+    setCurrent(thread)
+    resolveResume()
+  }
+  const leave = vi.fn(async () => undefined)
+  const markRead = vi.fn()
+  return {
+    app: {
+      threads: { get: (sessionId: string) => sessionId === 's1' ? current() : undefined, open, leave, markRead },
+      sessions: { row: () => undefined },
+    } as unknown as App,
+    leave,
+    resume,
+  }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('ThreadView', () => {
+  it('does not scroll before an unopened transcript renders, then renders after resume', () => {
+    const pending = pendingThreadApp()
+    const microtasks: VoidFunction[] = []
+    vi.stubGlobal('queueMicrotask', (callback: VoidFunction) => microtasks.push(callback))
+    const screen = render(() => <AppContext.Provider value={pending.app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    expect(() => microtasks.splice(0).forEach(callback => callback())).not.toThrow()
+    pending.resume()
+    expect(screen.getByText('History')).toBeTruthy()
+    expect(() => microtasks.splice(0).forEach(callback => callback())).not.toThrow()
+  })
+
+  it('prefers an attached thread title over a stale stored title', async () => {
+    const [threadTitle, setThreadTitle] = createSignal<string | null>(null)
+    const app = {
+      threads: { get: () => ({ ...thread, title: threadTitle() }), open: async () => undefined, leave: async () => undefined, markRead: vi.fn() },
+      sessions: { row: () => ({ title: 'Stored auto-title' }) },
+    } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    expect(screen.getByRole('heading').textContent).toBe('Stored auto-title')
+    setThreadTitle('Thread title event')
+    await Promise.resolve()
+    expect(screen.getByRole('heading').textContent).toBe('Thread title event')
+  })
+
+  it('leaves again after an in-flight resume resolves following unmount', async () => {
+    const pending = pendingThreadApp()
+    const screen = render(() => <AppContext.Provider value={pending.app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    screen.unmount()
+    expect(pending.leave).toHaveBeenCalledTimes(1)
+    pending.resume()
+    await Promise.resolve()
+    expect(pending.leave).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a failed resume without an unhandled rejection', async () => {
+    const error = vi.spyOn(toasts, 'error').mockImplementation(() => undefined)
+    const app = { threads: { get: () => undefined, open: () => Promise.reject(new Error('resume failed')), leave: vi.fn(), markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    await Promise.resolve()
+    expect(error).toHaveBeenCalledWith('resume failed')
+  })
+
+  it('logs a failed detach during cleanup without surfacing an unhandled rejection', async () => {
+    const leaveError = new Error('detach failed')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const app = { threads: { get: () => thread, open: async () => undefined, leave: vi.fn(() => Promise.reject(leaveError)), markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    screen.unmount()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(log).toHaveBeenCalledWith(leaveError)
+  })
+
+  it('resets bottom pinning when the session id changes', async () => {
+    const [sessionId, setSessionId] = createSignal('s1')
+    const sessions = {
+      s1: thread,
+      s2: { ...thread, sessionId: 's2', storedId: 's2', title: 'Second history' },
+    }
+    const app = { threads: { get: (id: string) => sessions[id as keyof typeof sessions], open: async () => undefined, leave: async () => undefined, markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId={sessionId()} /></AppContext.Provider>)
+    const scroller = screen.container.querySelector('.overflow-y-auto') as HTMLDivElement
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 20 },
+      scrollHeight: { configurable: true, value: 100 },
+    })
+    scroller.scrollTop = 0
+    fireEvent.scroll(scroller)
+
+    setSessionId('s2')
+    await Promise.resolve()
+    expect(scroller.scrollTop).toBe(100)
+  })
+
+  it('preserves opened reasoning and tool details through a streaming update', async () => {
+    const assistant = {
+      kind: 'assistant' as const,
+      id: 'a1',
+      turnId: null,
+      parts: [{ kind: 'tool' as const, tool: { id: 't1', name: 'shell', context: null, args: { command: 'pwd' }, argsText: null, status: 'running' as const, durationS: null, summary: null, resultText: null, inlineDiff: null, progress: null } }],
+      reasoning: 'First thought',
+      reasoningStartedAt: Date.now(),
+      reasoningEndedAt: null,
+      generatingTool: null,
+      status: 'streaming' as const,
+      error: null,
+      applied: {},
+    }
+    const [current, setCurrent] = createSignal<ThreadState>({ ...thread, turns: [assistant] })
+    const app = { threads: { get: () => current(), open: async () => undefined, leave: async () => undefined, markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+    const details = screen.container.querySelector('details') as HTMLDetailsElement
+    details.open = true
+    details.dispatchEvent(new Event('toggle'))
+    await fireEvent.click(screen.getByRole('button', { name: /shell.*pwd/i }))
+    const scroller = screen.container.querySelector('.overflow-y-auto') as HTMLDivElement
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 20 },
+      scrollHeight: { configurable: true, value: 100 },
+    })
+    scroller.scrollTop = 0
+
+    setCurrent({ ...current(), turns: [{ ...assistant, reasoning: 'First thought, continued', parts: assistant.parts.map(part => part.kind === 'tool' ? { ...part, tool: { ...part.tool, summary: 'updated' } } : part) }] })
+
+    expect((screen.container.querySelector('details') as HTMLDetailsElement).open).toBe(true)
+    expect(screen.getByText((_content, element) => element?.textContent === '{\n  "command": "pwd"\n}')).toBeTruthy()
+    expect(screen.getByText('updated')).toBeTruthy()
+    await Promise.resolve()
+    expect(scroller.scrollTop).toBe(100)
+  })
+
+  it('remounts an indexed turn when its kind changes', async () => {
+    const user = { kind: 'user' as const, id: 'u1', text: 'Original user', images: [], submissionId: null }
+    const assistant = { kind: 'assistant' as const, id: 'a1', turnId: null, parts: [{ kind: 'text' as const, text: 'Replacement assistant' }], reasoning: '', reasoningStartedAt: null, reasoningEndedAt: null, generatingTool: null, status: 'complete' as const, error: null, applied: {} }
+    const [current, setCurrent] = createSignal<ThreadState>({ ...thread, turns: [user] })
+    const app = { threads: { get: () => current(), open: async () => undefined, leave: async () => undefined, markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+
+    setCurrent({ ...current(), turns: [assistant] })
+    await Promise.resolve()
+
+    expect(screen.getByText('Replacement assistant')).toBeTruthy()
+  })
+
+  it('does not carry open reasoning to a different session turn', async () => {
+    const [sessionId, setSessionId] = createSignal('s1')
+    const first = { kind: 'assistant' as const, id: 'a1', turnId: null, parts: [], reasoning: 'First thought', reasoningStartedAt: null, reasoningEndedAt: null, generatingTool: null, status: 'complete' as const, error: null, applied: {} }
+    const second = { kind: 'assistant' as const, id: 'a1', turnId: null, parts: [], reasoning: 'Second thought', reasoningStartedAt: null, reasoningEndedAt: null, generatingTool: null, status: 'complete' as const, error: null, applied: {} }
+    const sessions = {
+      s1: { ...thread, turns: [first] },
+      s2: { ...thread, sessionId: 's2', storedId: 's2', turns: [second, { kind: 'user' as const, id: 'u2', text: 'Extra shape', images: [], submissionId: null }] },
+    }
+    const app = { threads: { get: (id: string) => sessions[id as keyof typeof sessions], open: async () => undefined, leave: async () => undefined, markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId={sessionId()} /></AppContext.Provider>)
+    const details = screen.container.querySelector('details') as HTMLDetailsElement
+    details.open = true
+    details.dispatchEvent(new Event('toggle'))
+
+    setSessionId('s2')
+    await Promise.resolve()
+
+    expect((screen.container.querySelector('details') as HTMLDetailsElement).open).toBe(false)
+    expect(screen.getByText('Second thought')).toBeTruthy()
+  })
+
+  it('retries an error with the current preceding user turn', async () => {
+    const firstUser = { kind: 'user' as const, id: 'u1', text: 'First user', images: [], submissionId: null }
+    const secondUser = { kind: 'user' as const, id: 'u2', text: 'Second user', images: [], submissionId: null }
+    const assistant = { kind: 'assistant' as const, id: 'a1', turnId: null, parts: [], reasoning: '', reasoningStartedAt: null, reasoningEndedAt: null, generatingTool: null, status: 'error' as const, error: { message: 'Retry me', recoverable: true }, applied: {} }
+    const [current, setCurrent] = createSignal<ThreadState>({ ...thread, turns: [firstUser, assistant] })
+    const retry = vi.fn(async () => undefined)
+    const app = { threads: { get: () => current(), open: async () => undefined, leave: async () => undefined, markRead: vi.fn(), retry }, sessions: { row: () => undefined } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    setCurrent({ ...current(), turns: [secondUser, assistant] })
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(retry).toHaveBeenCalledWith('s1', 'u2')
+  })
+
+  it('does not reopen or leave when open reads a changing store signal', async () => {
+    const [storeVersion, setStoreVersion] = createSignal(0)
+    const open = vi.fn(async () => { storeVersion() })
+    const leave = vi.fn(async () => undefined)
+    const app = { threads: { get: () => thread, open, leave, markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    setStoreVersion(1)
+    await Promise.resolve()
+
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(leave).not.toHaveBeenCalled()
+  })
+})

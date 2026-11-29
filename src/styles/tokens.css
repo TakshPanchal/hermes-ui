@@ -1,0 +1,61 @@
+:root {
+  --bg: oklch(0.975 0.004 70);
+  --surface: oklch(0.945 0.005 70);
+  --surface-2: oklch(0.910 0.006 70);
+  --border: oklch(0.810 0.005 70);
+  --fg: oklch(0.220 0.006 70);
+  --fg-muted: oklch(0.470 0.006 70);
+  --fg-subtle: oklch(0.620 0.005 70);
+  --ink: oklch(0.170 0.006 70);
+  --danger: oklch(0.62 0.19 25);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.175 0.005 70);
+    --surface: oklch(0.215 0.006 70);
+    --surface-2: oklch(0.265 0.006 70);
+    --border: oklch(0.365 0.006 70);
+    --fg: oklch(0.915 0.005 70);
+    --fg-muted: oklch(0.690 0.006 70);
+    --fg-subtle: oklch(0.510 0.006 70);
+    --ink: oklch(0.965 0.003 70);
+    --danger: oklch(0.70 0.17 25);
+  }
+}
+
+[data-theme="light"] {
+  --bg: oklch(0.975 0.004 70);
+  --surface: oklch(0.945 0.005 70);
+  --surface-2: oklch(0.910 0.006 70);
+  --border: oklch(0.810 0.005 70);
+  --fg: oklch(0.220 0.006 70);
+  --fg-muted: oklch(0.470 0.006 70);
+  --fg-subtle: oklch(0.620 0.005 70);
+  --ink: oklch(0.170 0.006 70);
+  --danger: oklch(0.62 0.19 25);
+}
+
+[data-theme="dark"] {
+  --bg: oklch(0.175 0.005 70);
+  --surface: oklch(0.215 0.006 70);
+  --surface-2: oklch(0.265 0.006 70);
+  --border: oklch(0.365 0.006 70);
+  --fg: oklch(0.915 0.005 70);
+  --fg-muted: oklch(0.690 0.006 70);
+  --fg-subtle: oklch(0.510 0.006 70);
+  --ink: oklch(0.965 0.003 70);
+  --danger: oklch(0.70 0.17 25);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-ink: var(--ink);
+  --color-danger: var(--danger);
+}

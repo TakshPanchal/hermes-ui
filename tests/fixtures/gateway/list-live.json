@@ -1,0 +1,35 @@
+{
+  "sessions": [
+    {
+      "session_id": "fixture-session-1",
+      "id": "fixture-session-1",
+      "title": "[fixture]",
+      "source": "local",
+      "started_at": 1795954826.942781,
+      "message_count": 2,
+      "model": "gpt-6.2-astra",
+      "running": false
+    },
+    {
+      "session_id": "fixture-session-2",
+      "id": "fixture-session-2",
+      "title": "[fixture]",
+      "source": "local",
+      "started_at": 1795954823.734727,
+      "message_count": 4,
+      "model": "claude-fable-5-2",
+      "running": false
+    },
+    {
+      "session_id": "fixture-session-3",
+      "id": "fixture-session-3",
+      "title": "[fixture]",
+      "source": "local",
+      "started_at": 1795954818.725667,
+      "message_count": 4,
+      "model": "claude-fable-5-2",
+      "running": false
+    }
+  ],
+  "scope": "live"
+}

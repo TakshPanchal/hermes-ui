@@ -1,0 +1,136 @@
+import * as DropdownMenu from '@kobalte/core/dropdown-menu'
+import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
+import type { App } from '../../app-context'
+import { visibleOrder } from '../../state/sessions'
+import type { SessionRow } from '../../state/types'
+import { toasts } from '../toasts'
+import type { RowModel } from './row-model'
+import { StatusGlyph } from './StatusGlyph'
+
+export function deleteWithUndo(app: App, sessionId: string): void {
+  const next = visibleOrder(app.sessions.groups(), app.ui.collapsedGroups()).find(candidate => candidate !== sessionId)
+  app.sessions.hide(sessionId)
+  const view = app.ui.view()
+  if (view.kind === 'thread' && view.sessionId === sessionId) {
+    if (next) app.ui.openThread(next)
+    else app.ui.openNew(null)
+  }
+  toasts.undo('Thread deleted', {
+    onUndo: () => app.sessions.unhide(sessionId),
+    onExpire: () => {
+      void app.threads.remove(sessionId).then(
+        () => app.sessions.drop(sessionId),
+        (error: unknown) => {
+          app.sessions.unhide(sessionId)
+          toasts.error(error instanceof Error ? error.message : 'Could not delete thread')
+        },
+      )
+    },
+  })
+}
+
+export function ThreadRow(props: {
+  row: SessionRow
+  model: RowModel
+  onOpen: () => void
+  onRename: (title: string) => void
+  onDelete: () => void
+}): JSX.Element {
+  const [editing, setEditing] = createSignal(false)
+  const [actionsOpen, setActionsOpen] = createSignal(false)
+  const [title, setTitle] = createSignal(props.row.title)
+  let input: HTMLInputElement | undefined
+  let rowButton: HTMLButtonElement | undefined
+  let renamePending = false
+  const displayTitle = () => props.row.title.trim() || props.row.preview?.trim() || 'Untitled thread'
+  const focusInput = () => {
+    input?.focus()
+    input?.select()
+  }
+  const returnFocusToRow = () => queueMicrotask(() => rowButton?.focus())
+  const startRename = () => {
+    setTitle(props.row.title)
+    setEditing(true)
+    queueMicrotask(focusInput)
+  }
+  const startMenuRename = () => {
+    renamePending = true
+    startRename()
+  }
+  const onRenameRequest = (event: Event) => {
+    if ((event as CustomEvent<{ sessionId: string }>).detail?.sessionId === props.row.session_id) startRename()
+  }
+  onMount(() => window.addEventListener('hermes-ui:rename', onRenameRequest))
+  onCleanup(() => window.removeEventListener('hermes-ui:rename', onRenameRequest))
+  const save = () => {
+    if (!editing()) return
+    const next = title().trim()
+    if (next && next !== props.row.title.trim()) props.onRename(next)
+    setEditing(false)
+  }
+
+  return <div data-testid="thread-row" data-session-id={props.row.session_id} class={`group relative rounded-md ${props.model.glyph === 'needs-you' ? 'outline outline-1 outline-ink' : ''}`}>
+    <button
+      ref={rowButton}
+      class="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-surface-2"
+      onClick={props.onOpen}
+      onDblClick={startRename}
+      onKeyDown={event => {
+        if (event.key === 'F2') {
+          event.preventDefault()
+          startRename()
+        }
+      }}
+    >
+      <StatusGlyph glyph={props.model.glyph} />
+      <span class={`min-w-0 flex-1 group-hover:pr-7 group-focus-within:pr-7 ${actionsOpen() ? 'pr-7' : ''}`}>
+        <Show when={!editing()}><span class="block truncate font-medium">{displayTitle()}</span></Show>
+        <span class="block truncate text-xs text-fg-muted">{props.model.line2}</span>
+      </span>
+      <Show when={props.model.shortcut && !actionsOpen()}><kbd class="text-xs text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd></Show>
+    </button>
+    <Show when={editing()}>
+      <input
+        ref={input}
+        class="absolute left-7 right-2 top-1.5 rounded border border-border bg-bg px-1 outline-none"
+        value={title()}
+        onInput={event => setTitle(event.currentTarget.value)}
+        onClick={event => event.stopPropagation()}
+        onDblClick={event => event.stopPropagation()}
+        onBlur={save}
+        onKeyDown={event => {
+          event.stopPropagation()
+          if (event.isComposing) return
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            save()
+            returnFocusToRow()
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setTitle(props.row.title)
+            setEditing(false)
+            returnFocusToRow()
+          }
+        }}
+      />
+    </Show>
+    <DropdownMenu.Root onOpenChange={setActionsOpen}>
+      <DropdownMenu.Trigger class="absolute right-2 top-1/2 h-5 w-5 -translate-y-1/2 rounded text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[expanded]:opacity-100" aria-label="Thread actions" onClick={event => event.stopPropagation()}>⋯</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content class="rounded-md border border-border bg-surface p-1" onCloseAutoFocus={event => {
+          if (!renamePending) return
+          event.preventDefault()
+          setTimeout(() => {
+            renamePending = false
+            focusInput()
+          }, 0)
+        }}>
+          <DropdownMenu.Item class="block w-full rounded px-2 py-1 text-left hover:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
+          <DropdownMenu.Item class="block w-full rounded px-2 py-1 text-left hover:bg-surface-2 data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+    <button class="sr-only" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onClick={props.onDelete}>Delete</button>
+  </div>
+}
