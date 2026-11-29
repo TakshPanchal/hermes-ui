@@ -71,7 +71,7 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
 
 ### `src/gateway/`
 
-- `contract.ts`: vendored copy of `apps/shared/src/gateway-contract.generated.ts` (types only). The header records the source commit. Refreshed by `bun run sync-contract`. The client is typed against **`CanonicalRpcMethods`**, not the legacy `RpcMethods` map; the two define different parameters for the same method names.
+- `contract.ts`: vendored copy of `apps/shared/src/gateway-contract.generated.ts` (types only). The header records the source commit. Refreshed by `bun run sync-contract`. The client is typed against **`CanonicalRpcMethods`**, not the legacy `RpcMethods` map; the two define different parameters for the same method names. `client.capabilities` and `model.options` are missing from the canonical map, so `protocol.ts` takes those two from `RpcMethods`, both verified live. It also declares `gateway.ping` by hand.
 - `control-events.ts`: hand-written types for the four canonical control events that the generated event map does not list: `approval.request`, `approval.settled`, `clarify.request`, `clarify.settled`. Payloads follow `CanonicalPendingPrompt` (`kind`, `prompt_id`, `execution_generation`, `choices`, `command`, `description`, `question`, …).
 - `client.ts`: typed JSON-RPC client. Responsibilities:
   - `request<M>(method, params)`: returns a promise of the typed result and rejects on a JSON-RPC error or on disconnect. The gateway validates parameters strictly: an unknown field is refused with `4001 invalid_params` and a `fields` list, so params are built from typed literals and never spread from wider objects.
@@ -81,7 +81,7 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
   - Any server→client request frame that arrives anyway is answered at once with a JSON-RPC error, so the agent never waits on this client.
   - Reconnect: exponential backoff from 0.5s, doubling, capped at 10s, with jitter. After reconnecting it replays every attached session (see "Replay").
   - Heartbeat: when `gateway.ready` carries `heartbeat: true`, send `gateway.ping` every 15s. Any inbound frame counts as liveness. After 45s of silence, close the socket and reconnect. The gateway never drops a silent client; it only answers pings (`tui_gateway/ws.py:716`). Without these pings, a socket left half-open after laptop sleep would never trigger a reconnect. Intervals match `apps/shared/src/json-rpc-channel.ts:182-183`.
-- `images.ts`: `image.attach_bytes {session_id, content_base64, filename}` → `{attached, path, mime, bytes, …}`. The returned `path` and `mime` go into `prompt.submit.attachments`.
+- `images.ts`: `image.attach_bytes {session_id, content_base64, filename}` → `{attached, path, mime, name, bytes}` (`gateway/session_images.py`). The returned `path` and `mime` go into `prompt.submit.attachments`. The gateway sniffs the real type, caps decoded size at 25 MiB (`tui_gateway/prompt_attachments.py:21`), and refuses the upload unless this connection holds a subscription to the session. The client checks type and the 25 MiB cap before uploading.
 
 ### `src/state/`
 
@@ -98,7 +98,7 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
   - `status`: `idle | working | needs-you | error`. `needs-you` means `prompts` is non-empty.
   - `turns` are built by a pure reducer, `reduce(turns, event) → turns`. It handles `message.start/delta/complete`, `reasoning.delta/available` (and legacy `thinking.delta`), and `tool.start/generating/progress/complete`. The keys it joins on are taken from recorded fixtures, not assumed.
   - `prompts` are added by `approval.request` / `clarify.request`. They are removed by the matching `.settled` event, whoever answered, or by `approval.cancelled`, which carries `request_ids`. That event arrives when an interrupt or teardown drops pending approvals; the agent treats it as a deny, not as the user refusing.
-  - Every event updates `lastSequence` from its `seq` and `executionGeneration` when present. Deltas are appended to a buffer and flushed into the store once per `requestAnimationFrame`.
+  - Every event updates `lastSequence` from its `seq` and `executionGeneration` when present. Deltas are appended to a buffer and flushed into the store once per `requestAnimationFrame`. A `session.replay_gap` event, which the gateway emits on fanout overflow, triggers a full re-resume.
 - **Attached set:** the active thread, any thread with a turn submitted from this tab (until the turn completes and the thread is read), and any thread with a pending prompt. Leaving the set sends `session.detach {session_id, subscription_id}`. Other sessions are list-only.
 - `attention.ts`: derived from threads. It counts threads with `needs-you` plus unread completions, updates `document.title` (`(2) Hermes`) and the favicon dot, and fires `Notification` when `document.hidden` and a thread enters `needs-you` or finishes. Notification permission is requested on the first such event, not at load.
 - `models.ts`: `model.options {}` → `{providers, model, provider}`, cached for the page; the selection is per thread.
@@ -137,10 +137,13 @@ Notes:
 
 ### Replay
 
-On reconnect, for each attached session call `session.events.since` with the stored `lastSequence` and `replayEpoch`.
+On reconnect, the new connection holds no subscriptions, and `prompt.submit` and `image.attach_bytes` are refused with `permission_denied` without one. For each attached session:
 
-- Normal result: feed `events` through the reducer, adopt `open_requests`, set `lastSequence = last_sequence`.
-- `snapshot_required`, `truncated`, or a changed `replay_epoch`: discard the thread's turns and call `session.resume` again. The snapshot is authoritative.
+1. Call `session.events.since {session_id, last_sequence, replay_epoch}` with the stored `lastSequence` and `replayEpoch`. Besides returning the missed events, it records a replay cursor on the connection (`gateway/session_controls.py:818-835`).
+2. Normal result: feed `events` through the reducer and set `lastSequence = last_sequence`. Then call `session.resume {session_id, omit_messages: true}`, which consumes that cursor so the attach continues from it and counts as a reconnect rather than a fresh open (`session_controls.py:672-746`). Adopt `subscription_id`, `revision`, `execution_generation`, `running` and `prompts` from the reply, but keep the turns, because `messages` is omitted.
+3. `snapshot_required`, `truncated`, or a changed `replay_epoch`: discard the thread's turns and call `session.resume {session_id}` with messages. The snapshot is authoritative.
+
+The thread store ignores any event whose `seq` is ≤ `lastSequence`, so frames delivered both by the replay and by the resumed subscription are applied once.
 
 The same rule covers a page reload: there is no client-side persistence of transcripts, so every open is a `session.resume`, and pending prompts come back in the snapshot's `prompts`.
 
