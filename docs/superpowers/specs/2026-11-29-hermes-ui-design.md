@@ -41,11 +41,11 @@ browser ──HTTP/WS── Bun server 127.0.0.1:5180 ──HTTP/WS── hermes
 ### `server/` (Bun)
 
 - `token.ts`: reads `~/.hermes/webapp/session-token` (respecting `HERMES_HOME`). It caches the token, re-reads it on upstream 401/403, and retries once.
-- `guard.ts`: rejects any request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>`, and any request whose `Origin` (when present) isn't this server's own origin. This blocks CSRF from other tabs and DNS rebinding. It also strips any client-supplied `X-Hermes-Session-Token` and `Authorization` headers.
+- `guard.ts`: one allowlist covers HTTP requests and WebSocket upgrades. The allowed ports are `HERMES_UI_PORT` plus, only when `HERMES_UI_DEV_ORIGIN` is set, the dev origin's port. Allowed hosts are `127.0.0.1:<p>` and `localhost:<p>` for each allowed port; allowed origins are `http://` plus each allowed host. A request is rejected with 403 when its `Host` isn't allowed (blocks DNS rebinding) or its `Origin` is present and not allowed (blocks CSRF from other tabs). WebSocket upgrades must carry an allowed `Origin`, because browsers always send one on upgrades. The guard also strips any client-supplied `X-Hermes-Session-Token` and `Authorization` headers.
 - `proxy.ts`: forwards `/api/*` HTTP to upstream, rewrites `Host` to `127.0.0.1:9119`, sets upstream `Origin` to the upstream origin, and injects `X-Hermes-Session-Token`. Multipart bodies stream through unchanged.
 - `ws.ts`: on a browser upgrade to `/api/ws`, mints a ticket via `POST /api/webapp/socket-ticket?socket=gateway` (`{ticket, ttl_seconds}`, single-use, 30s TTL), opens the upstream socket with subprotocols `["hermes-gateway-v1", "hermes-gateway-ticket.<ticket>"]`, and pipes frames both ways. Closing either side closes the other with the same code.
 - Binds to `127.0.0.1` only. Port comes from `HERMES_UI_PORT` (default 5180). Upstream URL comes from `HERMES_URL` (default `http://127.0.0.1:9119`).
-- In dev, Vite serves the SPA and proxies `/api` to the Bun server, so only one proxy implementation exists.
+- **Dev mode:** Vite serves the SPA on `127.0.0.1:5173` (`strictPort: true`) and proxies `/api` (with `ws: true`, `changeOrigin: false`) to the Bun server, so only one proxy implementation exists. Through Vite's proxy the browser's `Origin` and `Host` stay `:5173`, so `bun dev` starts Bun with `HERMES_UI_DEV_ORIGIN=http://127.0.0.1:5173` to add that port to the guard's allowlist. `bun start` never sets it, so the production server accepts only its own origin. If `HERMES_UI_DEV_ORIGIN` is set but isn't a loopback `http://` origin, startup fails instead of silently widening the allowlist.
 
 Evidence: token file is `apps/desktop/e2e/core/webapp-saved-connections.spec.ts:178-183`; Host validation is `hermes_cli/web_server.py:388-405`; Origin trust is `hermes_cli/web_server.py:575-595`; ticket route is `hermes_cli/web_routers/webapp.py:183-216`; subprotocols are `apps/desktop/src/api/canonical-protocol.ts:7-25`.
 
@@ -158,8 +158,14 @@ Scene: a developer on a MacBook, alternating all day and into the night between 
 - **Unit (Vitest):**
   - `reduce()`: event→turn reducer, run against fixtures recorded from a real `hermes serve` session (text, reasoning, interleaved tools, error, interrupt).
   - Reconnect and replay: cursor tracking and re-attach set, using a fake socket.
-  - `guard.ts`: Host/Origin accept and reject matrix, plus header stripping.
+  - `guard.ts` matrix, run for both HTTP and WS upgrade:
+    - Accepted: own origin and host (both `127.0.0.1` and `localhost` spellings), and requests without an `Origin` on HTTP.
+    - Rejected: a foreign `Origin`; a foreign `Host` (rebinding); a WS upgrade with no `Origin`.
+    - Dev port: accepted when `HERMES_UI_DEV_ORIGIN` is set, rejected when it is unset.
+    - A non-loopback `HERMES_UI_DEV_ORIGIN` fails startup.
+    - Client auth headers are stripped.
   - `attention.ts`: counts and title text.
+- **Dev-proxy integration (Vitest, no Hermes):** starts a fake upstream (an HTTP echo plus a WS echo that checks the token header and ticket subprotocol), the Bun server with the dev origin set, and a Vite dev server via `createServer()` with the real `vite.config.ts` proxy. Through `:5173` it sends a `fetch` with `Origin: http://127.0.0.1:5173` and opens a WebSocket (`ws` package, same Origin), and checks that both reach upstream with the token injected and the round trip works. It repeats both with `Origin: http://evil.test`, which must get a 403 and a refused upgrade.
 - **Smoke (Playwright, live):** against a running `hermes serve` with a cheap model, covering new thread → streamed reply → a shell tool call that triggers approval → answer O → rename → delete with undo expiry. Skipped automatically when upstream is unreachable.
 
 ## Repo layout
