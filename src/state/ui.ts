@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js'
+import { readStorage, removeStorage, resolveStorage, writeStorage } from '../lib/storage'
 
 export type ThemeOverride = 'system' | 'light' | 'dark'
 export type View = { kind: 'thread'; sessionId: string } | { kind: 'new'; cwd: string | null }
@@ -22,38 +23,8 @@ export interface UiStore {
   clearDraft(sessionId: string): void
   collapsedGroups(): ReadonlySet<string>
   toggleGroup(key: string): void
-}
-
-function resolveStorage(storage: Storage | undefined): Storage | undefined {
-  try {
-    return storage ?? localStorage
-  } catch {
-    return undefined
-  }
-}
-
-function readStorage(storage: Storage | undefined, key: string): string | null {
-  try {
-    return storage?.getItem(key) ?? null
-  } catch {
-    return null
-  }
-}
-
-function writeStorage(storage: Storage | undefined, key: string, value: string): void {
-  try {
-    storage?.setItem(key, value)
-  } catch {
-    // Storage can be unavailable in private or blocked browser contexts.
-  }
-}
-
-function removeStorage(storage: Storage | undefined, key: string): void {
-  try {
-    storage?.removeItem(key)
-  } catch {
-    // Storage can be unavailable in private or blocked browser contexts.
-  }
+  archiveOpen(): boolean
+  toggleArchive(): void
 }
 
 function readBoolean(storage: Storage | undefined, key: string): boolean {
@@ -105,6 +76,7 @@ export function createUiStore(storage?: Storage, root: HTMLElement = document.do
   const [theme, setThemeValue] = createSignal<ThemeOverride>(readTheme(persistentStorage))
   const [paletteOpen, setPaletteOpen] = createSignal(false)
   const [collapsedGroups, setCollapsedGroups] = createSignal<ReadonlySet<string>>(readGroups(persistentStorage))
+  const [archiveOpen, setArchiveOpen] = createSignal(readBoolean(persistentStorage, 'hermes-ui.archive-open'))
   const setTheme = (value: ThemeOverride) => {
     setThemeValue(value)
     if (value === 'system') {
@@ -159,6 +131,12 @@ export function createUiStore(storage?: Storage, root: HTMLElement = document.do
       next.has(key) ? next.delete(key) : next.add(key)
       setCollapsedGroups(next)
       writeStorage(persistentStorage, 'hermes-ui.collapsed', JSON.stringify([...next]))
+    },
+    archiveOpen,
+    toggleArchive: () => {
+      const next = !archiveOpen()
+      setArchiveOpen(next)
+      writeStorage(persistentStorage, 'hermes-ui.archive-open', String(next))
     },
   }
 }

@@ -12,6 +12,25 @@ export function rowActivity(row: SessionRow): number {
   return row.last_active_at ?? row.started_at ?? 0
 }
 
+/** Threads idle this long leave their project for the sidebar's Archive section. */
+export const ARCHIVE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Splits rows, keeping their order, into the project list and the Archive: archived threads, and
+ * threads idle past ARCHIVE_AFTER_MS that are not running. A row without timestamps stays active.
+ */
+export function splitArchive(rows: SessionRow[], archived: { has(sessionId: string): boolean }, nowMs: number): { active: SessionRow[]; archive: SessionRow[] } {
+  const active: SessionRow[] = []
+  const archive: SessionRow[] = []
+  for (const row of rows) {
+    const activity = rowActivity(row)
+    const idle = !row.running && activity > 0 && nowMs - activity * 1000 > ARCHIVE_AFTER_MS
+    if (archived.has(row.session_id) || idle) archive.push(row)
+    else active.push(row)
+  }
+  return { active, archive }
+}
+
 export function mergeFeeds(stored: SessionRow[], live: SessionRow[]): SessionRow[] {
   const byId = new Map(stored.map(row => [row.session_id, row]))
   for (const liveRow of live) {

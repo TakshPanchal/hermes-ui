@@ -1,4 +1,5 @@
 import type { App } from '../../app-context'
+import { setThreadArchived } from '../sidebar/archive'
 import { deleteWithUndo } from '../sidebar/ThreadRow'
 import { cwdForNewThread } from '../../lib/new-thread-cwd'
 import { displayPath } from '../../state/sessions'
@@ -33,8 +34,13 @@ export function buildCommands(app: App): PaletteCommand[] {
   ]
   if (activeId) {
     commands.push({ id: 'rename-thread', label: 'Rename thread', run: () => rename(app, activeId) })
-    commands.push({ id: 'branch-thread', label: 'Branch thread', detail: 'Copy into a new thread', disabled: active?.running || app.sessions.isRunning(activeId) ? 'Stop the turn first' : undefined, run: () => void branchThread(app, activeId) })
-    commands.push({ id: 'delete-thread', label: 'Delete thread', disabled: active?.running || app.sessions.isRunning(activeId) ? 'Stop the turn first' : undefined, run: () => deleteWithUndo(app, activeId) })
+    const running = active?.running || app.sessions.isRunning(activeId)
+    const archived = app.sessions.isArchived(activeId)
+    commands.push({ id: 'branch-thread', label: 'Branch thread', detail: 'Copy into a new thread', disabled: running ? 'Stop the turn first' : undefined, run: () => void branchThread(app, activeId) })
+    commands.push(archived
+      ? { id: 'unarchive-thread', label: 'Unarchive thread', run: () => setThreadArchived(app, activeId, false) }
+      : { id: 'archive-thread', label: 'Archive thread', disabled: running ? 'Stop the turn first' : undefined, run: () => setThreadArchived(app, activeId, true) })
+    commands.push({ id: 'delete-thread', label: 'Delete thread', disabled: running ? 'Stop the turn first' : undefined, run: () => deleteWithUndo(app, activeId) })
   }
   for (const theme of ['system', 'light', 'dark'] as const) {
     commands.push({ id: `theme:${theme}`, label: `Theme: ${theme[0]!.toUpperCase()}${theme.slice(1)}`, run: () => app.ui.setTheme(theme) })

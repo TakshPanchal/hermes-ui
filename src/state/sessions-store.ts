@@ -1,11 +1,23 @@
 import { batch, createMemo, createSignal, getOwner, onCleanup } from 'solid-js'
 import { DisconnectedError, RpcError, TimeoutError, type GatewayClientLike } from '../gateway/client'
+import { readStorage, resolveStorage, writeStorage } from '../lib/storage'
 import type { SessionRow } from './types'
-import { finishedWhileAway, groupByCwd, mergeFeeds, normalizeCwd, rankLocal, type ProjectGroup } from './sessions'
+import { finishedWhileAway, groupByCwd, mergeFeeds, normalizeCwd, rankLocal, rowActivity, splitArchive, type ProjectGroup } from './sessions'
 
 export interface SessionsStore {
   rows(): SessionRow[]
+  /** Projects of the threads outside the Archive. */
   groups(): ProjectGroup[]
+  /** The sidebar's Archive, newest first: threads archived here and threads idle past ARCHIVE_AFTER_MS. */
+  archive(): SessionRow[]
+  /** Whether the thread was archived from this browser. The gateway lists archived threads nowhere, so only these are known. */
+  isArchived(sessionId: string): boolean
+  /** Moves a thread to the Archive ahead of the gateway; settleArchived marks the gateway's confirmation. */
+  markArchived(sessionId: string): void
+  settleArchived(sessionId: string): void
+  unmarkArchived(sessionId: string): void
+  /** Wall-clock milliseconds, refreshed every minute: drives relative times and idle archiving. */
+  now(): number
   hydrated(): boolean
   row(sessionId: string): SessionRow | undefined
   isRunning(sessionId: string): boolean
@@ -32,6 +44,8 @@ export function createSessionsStore(deps: {
   /** Defaults to 0 because unscoped sessions.changed events refresh every connection. */
   pollMs?: number
   isVisible?: () => boolean
+  storage?: Storage
+  now?: () => number
 }): SessionsStore {
   const pollMs = deps.pollMs ?? 0
   const isVisible = deps.isVisible ?? (() => document.visibilityState === 'visible')
@@ -42,14 +56,43 @@ export function createSessionsStore(deps: {
   const [hydrated, setHydrated] = createSignal(false)
   const [unreadAway, setUnreadAway] = createSignal<ReadonlySet<string>>(new Set())
   const [loadError, setLoadError] = createSignal(false)
+  const storage = resolveStorage(deps.storage)
+  const clock = deps.now ?? Date.now
+  const [now, setNow] = createSignal(clock())
+  const [archived, setArchivedRecords] = createSignal(readArchived(storage))
   let previousRunning = new Set<string>()
   let loadingMore = false
   let pagesLoaded = false
   let feedSeq = 0
   let liveSeq = 0
 
-  const merged = createMemo(() => mergeFeeds(stored(), live()).filter(row => !hidden().has(row.session_id)))
-  const groups = createMemo(() => groupByCwd(merged()))
+  const setArchived = (update: (records: Map<string, ArchivedRecord>) => void) => {
+    const next = new Map(archived())
+    update(next)
+    setArchivedRecords(next)
+    writeStorage(storage, ARCHIVED_KEY, JSON.stringify([...next.values()]))
+  }
+  const merged = createMemo(() => {
+    const feed = mergeFeeds(stored(), live())
+    const listed = new Set(feed.map(row => row.session_id))
+    const unlisted = [...archived().values()].map(record => record.row).filter(row => !listed.has(row.session_id))
+    const rows = unlisted.length ? [...feed, ...unlisted].sort((a, b) => rowActivity(b) - rowActivity(a)) : feed
+    return rows.filter(row => !hidden().has(row.session_id))
+  })
+  // The minute clock must not rebuild groups unless a thread actually moves: new group objects remount the sidebar, closing open menus and renames.
+  const split = createMemo(() => splitArchive(merged(), archived(), now()), undefined, {
+    equals: (previous, next) => sameRows(previous.active, next.active) && sameRows(previous.archive, next.archive),
+  })
+  const groups = createMemo(() => groupByCwd(split().active))
+  /** A thread archived here that a listing made after the archive shows again was unarchived elsewhere. */
+  const forgetRestored = (requestedAt: number, rows: SessionRow[]) => {
+    const records = archived()
+    const restored = rows.filter(row => {
+      const at = records.get(row.session_id)?.at
+      return at !== undefined && at !== null && at < requestedAt
+    })
+    if (restored.length) setArchived(next => { for (const row of restored) next.delete(row.session_id) })
+  }
   const updateLive = (rows: SessionRow[]) => {
     const nextRunning = new Set(rows.filter(row => row.running).map(row => row.session_id))
     const finished = finishedWhileAway(previousRunning, nextRunning, new Set(deps.attachedIds()))
@@ -60,6 +103,7 @@ export function createSessionsStore(deps: {
   const refresh = async () => {
     const seq = ++feedSeq
     const liveRequestSeq = ++liveSeq
+    const requestedAt = clock()
     try {
       const [storedResult, liveResult] = await Promise.all([
         deps.client.request('session.list', { scope: 'stored', limit: 200, picker: true }),
@@ -78,6 +122,7 @@ export function createSessionsStore(deps: {
         setHydrated(true)
         setLoadError(false)
         if (liveRequestSeq === liveSeq) updateLive(liveResult.sessions)
+        forgetRestored(requestedAt, [...storedResult.sessions, ...liveResult.sessions])
       })
     } catch (error) {
       if (seq === feedSeq) setLoadError(true)
@@ -132,16 +177,37 @@ export function createSessionsStore(deps: {
         .catch(() => undefined)
     }, pollMs)
     : undefined
+  const clockTimer = window.setInterval(() => setNow(clock()), 60_000)
   const dispose = () => {
     offEvent()
     offReady()
     if (poll !== undefined) window.clearInterval(poll)
+    window.clearInterval(clockTimer)
   }
   if (getOwner()) onCleanup(dispose)
 
   return {
     rows: merged,
     groups,
+    archive: () => split().archive,
+    isArchived: sessionId => archived().has(sessionId),
+    markArchived: sessionId => {
+      const row = merged().find(candidate => candidate.session_id === sessionId)
+      if (row) setArchived(next => next.set(sessionId, { row, at: null }))
+    },
+    settleArchived: sessionId => {
+      const record = archived().get(sessionId)
+      if (record) setArchived(next => next.set(sessionId, { row: record.row, at: clock() }))
+    },
+    unmarkArchived: sessionId => {
+      const record = archived().get(sessionId)
+      if (!record) return
+      setArchived(next => next.delete(sessionId))
+      // Put the row back at once: the gateway's lists only show it again on their next refresh.
+      const listed = (row: SessionRow) => row.session_id === sessionId
+      if (!stored().some(listed) && !live().some(listed)) setStored(rows => [record.row, ...rows])
+    },
+    now,
     hydrated,
     row: sessionId => merged().find(row => row.session_id === sessionId),
     isRunning: sessionId => {
@@ -179,11 +245,40 @@ export function createSessionsStore(deps: {
         next.delete(sessionId)
         return next
       })
+      if (archived().has(sessionId)) setArchived(next => next.delete(sessionId))
     },
-    patch: (sessionId, fields) => setStored(rows => rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row)),
+    patch: (sessionId, fields) => {
+      setStored(rows => rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row))
+      const record = archived().get(sessionId)
+      if (record) setArchived(next => next.set(sessionId, { ...record, row: { ...record.row, ...fields } }))
+    },
     insert: row => setStored(rows => [row, ...rows.filter(current => current.session_id !== row.session_id)]),
     recentCwds: limit => [...new Set(merged().map(row => row.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.trim() !== '').map(normalizeCwd))].slice(0, limit),
     loadError,
     dispose,
+  }
+}
+
+const ARCHIVED_KEY = 'hermes-ui.archived'
+
+/** A thread archived from this browser; `at` is when the gateway confirmed it, `null` while that is pending. */
+interface ArchivedRecord { row: SessionRow; at: number | null }
+
+function sameRows(a: SessionRow[], b: SessionRow[]): boolean {
+  return a.length === b.length && a.every((row, index) => row === b[index])
+}
+
+function readArchived(storage: Storage | undefined): ReadonlyMap<string, ArchivedRecord> {
+  try {
+    const value: unknown = JSON.parse(readStorage(storage, ARCHIVED_KEY) ?? '[]')
+    const records = new Map<string, ArchivedRecord>()
+    for (const item of Array.isArray(value) ? value as { row?: Partial<SessionRow>; at?: unknown }[] : []) {
+      if (typeof item?.row?.session_id !== 'string') continue
+      // A record still pending when the page closed meets its first listing as confirmed long ago, so it is dropped if the archive never landed.
+      records.set(item.row.session_id, { row: item.row as SessionRow, at: typeof item.at === 'number' ? item.at : 0 })
+    }
+    return records
+  } catch {
+    return new Map()
   }
 }

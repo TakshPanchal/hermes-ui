@@ -1,52 +1,23 @@
-import { For, Show, type JSX } from 'solid-js'
+import { Show, type JSX } from 'solid-js'
 import { useApp } from '../../app-context'
-import { IS_MAC } from '../../lib/keys'
 import { displayPath, type ProjectGroup as Group } from '../../state/sessions'
-import { toasts } from '../toasts'
-import { branchThread } from '../thread-actions'
-import { rowModel } from './row-model'
-import { ThreadRow } from './ThreadRow'
+import { Icon } from '../Icon'
+import { ThreadList } from './ThreadList'
 
-export function ProjectGroup(props: { group: Group; order: string[]; now: number; onDelete: (id: string) => void }): JSX.Element {
+export function ProjectGroup(props: { group: Group; order: string[]; showShortcut: boolean; onDelete: (id: string) => void }): JSX.Element {
   const app = useApp()
   const collapsed = () => app.ui.collapsedGroups().has(props.group.key)
-  const isActive = (sessionId: string) => {
-    const view = app.ui.view()
-    return view.kind === 'thread' && view.sessionId === sessionId
-  }
 
   return <section class="px-2 pb-2">
-    <button aria-expanded={!collapsed()} title={props.group.cwd ? displayPath(props.group.cwd) : undefined} class="flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg-subtle hover:text-fg-muted" onClick={() => app.ui.toggleGroup(props.group.key)}>
-      <span class="min-w-0 flex-1 truncate font-medium text-fg-muted">{props.group.label}</span>
-      <Show when={collapsed()}><span>{props.group.rows.length}</span></Show>
+    <button aria-expanded={!collapsed()} title={props.group.cwd ? displayPath(props.group.cwd) : undefined} class="group/head flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-fg hover:bg-surface" onClick={() => app.ui.toggleGroup(props.group.key)}>
+      <Icon name="folder" class="shrink-0 text-fg-muted" />
+      <span class="min-w-0 flex-1 truncate font-medium">{props.group.label}</span>
+      <Show when={collapsed()}><span class="text-[12px] tabular-nums text-fg-subtle">{props.group.rows.length}</span></Show>
+      <Icon name="chevron" class={`shrink-0 text-fg-subtle transition-transform duration-150 ${collapsed() ? '-rotate-90' : 'opacity-0 group-hover/head:opacity-100 group-focus-visible/head:opacity-100'}`} />
     </button>
     <Show when={!collapsed()}>
-      <div class="flex flex-col gap-0.5">
-        <For each={props.group.rows}>{row => {
-          const model = () => rowModel({
-            row,
-            thread: app.threads.get(row.session_id),
-            liveRunning: app.sessions.isRunning(row.session_id),
-            unreadAway: app.sessions.isUnreadAway(row.session_id),
-            index: props.order.indexOf(row.session_id),
-            nowMs: props.now,
-            isMac: IS_MAC,
-          })
-          return <ThreadRow
-            row={row}
-            model={model()}
-            active={isActive(row.session_id)}
-            onOpen={() => {
-              app.sessions.clearUnreadAway(row.session_id)
-              app.ui.openThread(row.session_id)
-            }}
-            onRename={title => {
-              void app.threads.rename(row.session_id, title).catch((error: unknown) => toasts.error(error instanceof Error ? error.message : 'Could not rename thread'))
-            }}
-            onBranch={() => void branchThread(app, row.session_id)}
-            onDelete={() => props.onDelete(row.session_id)}
-          />
-        }}</For>
+      <div class="pl-4">
+        <ThreadList rows={props.group.rows} order={props.order} showShortcut={props.showShortcut} onDelete={props.onDelete} />
       </div>
     </Show>
   </section>

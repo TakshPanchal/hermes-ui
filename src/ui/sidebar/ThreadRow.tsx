@@ -33,9 +33,13 @@ export function ThreadRow(props: {
   row: SessionRow
   model: RowModel
   active?: boolean
+  /** Swap the age for the ⌘1–9 shortcut while the modifier is held. */
+  showShortcut?: boolean
+  archived?: boolean
   onOpen: () => void
   onRename: (title: string) => void
   onBranch?: () => void
+  onArchive: (archived: boolean) => void
   onDelete: () => void
 }): JSX.Element {
   const [editing, setEditing] = createSignal(false)
@@ -75,7 +79,8 @@ export function ThreadRow(props: {
     <button
       ref={rowButton}
       aria-current={props.active ? 'page' : undefined}
-      class={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface ${props.active ? 'bg-surface' : ''}`}
+      title={props.model.detail}
+      class={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-surface ${props.active ? 'bg-surface' : ''}`}
       onClick={props.onOpen}
       onDblClick={startRename}
       onKeyDown={event => {
@@ -85,12 +90,15 @@ export function ThreadRow(props: {
         }
       }}
     >
-      <StatusGlyph glyph={props.model.glyph} />
+      <span class="flex w-3 shrink-0 justify-center"><StatusGlyph glyph={props.model.glyph} /></span>
       <span class={`min-w-0 flex-1 group-hover:pr-7 group-focus-within:pr-7 ${actionsOpen() ? 'pr-7' : ''}`}>
         <Show when={!editing()}><span class="block truncate">{displayTitle()}</span></Show>
-        <span class="block truncate text-[12px] text-fg-subtle">{props.model.line2}</span>
       </span>
-      <Show when={props.model.shortcut && !actionsOpen()}><kbd class="text-[12px] text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd></Show>
+      <Show when={!actionsOpen()}>
+        <Show when={props.showShortcut && props.model.shortcut} fallback={<span class="shrink-0 text-[12px] tabular-nums text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.age}</span>}>
+          <kbd class="shrink-0 text-[12px] text-fg-muted group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd>
+        </Show>
+      </Show>
     </button>
     <Show when={editing()}>
       <input
@@ -131,6 +139,7 @@ export function ThreadRow(props: {
         }}>
           <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
           <Show when={props.onBranch}><DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Copy this thread into a new one' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={() => props.onBranch?.()}>Branch</DropdownMenu.Item></Show>
+          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" disabled={!props.archived && !props.model.canDelete} onSelect={() => props.onArchive(!props.archived)}>{props.archived ? 'Unarchive' : 'Archive'}</DropdownMenu.Item>
           <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

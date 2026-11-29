@@ -30,7 +30,9 @@ User messages sit right-aligned in a rounded `--surface` bubble at most 70% wide
 
 ## Sidebar
 
-New thread and Search threads are full-width rows at the top. Project groups are small muted labels that show only the project name: the folder name, extended with parent folders only when two projects would share a name, and “Home” for the home folder. The full path (with `~` for home) lives in the tooltip and in the thread header. Thread rows reserve their trailing space for a compact `⋯` action trigger only while hovered or focused; its accessible name is “Thread actions.” Before stored threads hydrate, the sidebar shows a muted “Loading threads…” state instead of an empty history.
+New thread and Search threads are full-width rows at the top. Each project is a header in body text: a folder icon, the project name in `--fg` at medium weight, a chevron that shows on hover and stays turned when collapsed, and a thread count while collapsed. The name is the folder name, extended with parent folders only when two projects would share a name, and “Home” for the home folder; the full path (with `~` for home) lives in the tooltip and in the thread header. Threads sit indented under their project, one line each: a fixed status slot, the title, and the relative age on the right. Model and live status live in the row tooltip. Holding ⌘ (Ctrl elsewhere) swaps the ages of the first nine threads for their ⌘1–9 shortcuts. Thread rows reserve their trailing space for a compact `⋯` action trigger (Rename, Archive, Delete) only while hovered or focused; its accessible name is “Thread actions.” Before stored threads hydrate, the sidebar shows a muted “Loading threads…” state instead of an empty history.
+
+Threads idle for more than 7 days, and threads archived from the `⋯` menu or palette, collect in a collapsed “Archive” section below a hairline at the bottom of the list, with a count. Idle threads return to their project on new activity; archiving syncs to the gateway and offers Undo. The gateway lists no archived threads, so the Archive only knows threads archived from this browser.
 
 ## Motion and prohibitions
 

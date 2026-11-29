@@ -19,12 +19,16 @@ describe('rowModel', () => {
       row,
       thread: { ...idleThread, prompts: [{ kind: 'approval', promptId: 'p', executionGeneration: 0, choices: ['once'], command: 'rm -rf dist', description: null }] },
       liveRunning: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: true,
-    })).toEqual({ glyph: 'needs-you', line2: 'needs approval · rm -rf dist', shortcut: '⌘1', canDelete: true })
+    })).toEqual({ glyph: 'needs-you', age: 'now', detail: 'needs approval · rm -rf dist', shortcut: '⌘1', canDelete: true })
   })
 
   it('uses the live state before unread and disables deletion', () => {
     expect(rowModel({ row, thread: undefined, liveRunning: true, unreadAway: true, index: 9, nowMs: 100_000, isMac: false }))
-      .toEqual({ glyph: 'working', line2: 'working…', shortcut: null, canDelete: false })
+      .toEqual({ glyph: 'working', age: 'now', detail: 'working…', shortcut: null, canDelete: false })
+  })
+
+  it('gives no shortcut to rows outside the ⌘1–9 order', () => {
+    expect(rowModel({ row, thread: undefined, liveRunning: false, unreadAway: false, index: -1, nowMs: 100_000, isMac: true }).shortcut).toBeNull()
   })
 
   it('uses an attached idle thread over a stale live running row', () => {
@@ -36,7 +40,7 @@ describe('rowModel', () => {
       index: 0,
       nowMs: 100_000,
       isMac: false,
-    })).toEqual({ glyph: 'none', line2: 'gpt · now', shortcut: 'Ctrl+1', canDelete: true })
+    })).toEqual({ glyph: 'none', age: 'now', detail: 'gpt · now', shortcut: 'Ctrl+1', canDelete: true })
   })
 
   it('shows errors before unread and unread when there is no error', () => {

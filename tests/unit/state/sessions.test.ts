@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionRow } from '../../../src/state/types'
-import { displayPath, finishedWhileAway, groupByCwd, mergeFeeds, rankLocal, rowActivity, visibleOrder } from '../../../src/state/sessions'
+import { ARCHIVE_AFTER_MS, displayPath, finishedWhileAway, groupByCwd, mergeFeeds, rankLocal, rowActivity, splitArchive, visibleOrder } from '../../../src/state/sessions'
 
 const row = (overrides: Partial<SessionRow>): SessionRow => ({
   session_id: 's1', id: 's1', title: 'Untitled', source: null, started_at: 10, message_count: 0, running: false, ...overrides,
@@ -59,5 +59,22 @@ describe('sessions helpers', () => {
     ])
     expect(displayPath('/Users/me/dev/hermes-ui')).toBe('~/dev/hermes-ui')
     expect(displayPath('/tmp/x')).toBe('/tmp/x')
+  })
+
+  it('archives threads archived here and idle threads that are not running, keeping order', () => {
+    const nowMs = 1_000_000_000_000
+    const weekAgo = (nowMs - ARCHIVE_AFTER_MS) / 1000
+    const rows = [
+      row({ session_id: 'fresh', last_active_at: weekAgo + 60 }),
+      row({ session_id: 'archived', last_active_at: weekAgo + 30 }),
+      row({ session_id: 'idle-running', last_active_at: weekAgo - 60, running: true }),
+      row({ session_id: 'idle', last_active_at: weekAgo - 60 }),
+      row({ session_id: 'untimed', last_active_at: null, started_at: null }),
+      row({ session_id: 'older', last_active_at: null, started_at: weekAgo - 120 }),
+    ]
+    const { active, archive } = splitArchive(rows, new Set(['archived']), nowMs)
+
+    expect(active.map(item => item.session_id)).toEqual(['fresh', 'idle-running', 'untimed'])
+    expect(archive.map(item => item.session_id)).toEqual(['archived', 'idle', 'older'])
   })
 })

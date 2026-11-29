@@ -42,6 +42,10 @@ describe('UI state', () => {
 
     store.toggleSidebar()
     store.toggleGroup('/work')
+    expect(store.archiveOpen()).toBe(false)
+    store.toggleArchive()
+    expect(store.archiveOpen()).toBe(true)
+    expect(createUiStore(storage, root).archiveOpen()).toBe(true)
     store.setTheme('dark')
     store.openThread('s1')
     expect(values.get('hermes-ui.sidebar')).toBe('true')

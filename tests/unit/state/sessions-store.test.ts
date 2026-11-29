@@ -21,6 +21,17 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+function memoryStorage(values: Map<string, string>): Storage {
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+  } as Storage
+}
+
+const ids = (rows: SessionRow[]) => rows.map(row => row.session_id)
+const groupedIds = (store: { groups(): { rows: SessionRow[] }[] }) => store.groups().flatMap(group => ids(group.rows))
+
 function fakeClient(): GatewayClientLike & { emitReady(): void; emitChanged(): void; calls: unknown[]; setLiveRows(rows: SessionRow[]): void; setStoredRows(rows: SessionRow[]): void } {
   const ready = new Set<(info: { replayEpoch: string; previousReplayEpoch: string | null; reconnected: boolean }) => void>()
   const events = new Set<(event: never) => void>()
@@ -273,5 +284,67 @@ describe('createSessionsStore', () => {
     expect(results.map(row => row.session_id)).toEqual(['fixture-session-2', 'fixture-session-1'])
     expect(results[1]?.running).toBe(true)
     store.dispose()
+  })
+
+  it('moves threads idle past a week into the archive as the minute clock advances', async () => {
+    vi.useFakeTimers()
+    let nowMs = 1_795_960_000_000
+    const store = createSessionsStore({ client: fakeClient(), attachedIds: () => [], storage: memoryStorage(new Map()), now: () => nowMs })
+    await store.refresh()
+    expect(store.archive()).toEqual([])
+    const groups = store.groups()
+    nowMs += 60_000
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(store.groups()).toBe(groups)
+
+    nowMs = (1_795_898_779.508982 + 7 * 24 * 60 * 60) * 1000 + 60_000
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(store.now()).toBe(nowMs)
+    expect(ids(store.archive())).toEqual(['fixture-session-3', 'fixture-session-4', 'fixture-session-5'])
+    expect(groupedIds(store)).toEqual(['fixture-session-1', 'fixture-session-2'])
+    store.dispose()
+    vi.useRealTimers()
+  })
+
+  it('keeps a thread archived here, across reloads, until a listing after the archive shows it again', async () => {
+    const values = new Map<string, string>()
+    let nowMs = 1_795_960_000_000
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [], storage: memoryStorage(values), now: () => nowMs })
+    await store.refresh()
+
+    store.markArchived('fixture-session-1')
+    expect(store.isArchived('fixture-session-1')).toBe(true)
+    expect(ids(store.archive())).toEqual(['fixture-session-1'])
+    expect(groupedIds(store)).not.toContain('fixture-session-1')
+    await store.refresh()
+    expect(store.isArchived('fixture-session-1')).toBe(true)
+
+    nowMs += 1000
+    store.settleArchived('fixture-session-1')
+    client.setStoredRows(storedFixture.sessions.slice(1))
+    client.setLiveRows(liveFixture.sessions.slice(1))
+    nowMs += 1000
+    await store.refresh()
+    expect(ids(store.archive())).toEqual(['fixture-session-1'])
+    expect(store.row('fixture-session-1')?.title).toBe(storedFixture.sessions[0]!.title)
+
+    const reloaded = createSessionsStore({ client, attachedIds: () => [], storage: memoryStorage(values), now: () => nowMs })
+    await reloaded.refresh()
+    expect(ids(reloaded.archive())).toEqual(['fixture-session-1'])
+
+    store.unmarkArchived('fixture-session-1')
+    expect(store.isArchived('fixture-session-1')).toBe(false)
+    expect(groupedIds(store)).toContain('fixture-session-1')
+
+    client.setStoredRows(storedFixture.sessions)
+    client.setLiveRows(liveFixture.sessions)
+    nowMs += 1000
+    await reloaded.refresh()
+    expect(reloaded.isArchived('fixture-session-1')).toBe(false)
+    expect(groupedIds(reloaded)).toContain('fixture-session-1')
+    store.dispose()
+    reloaded.dispose()
   })
 })

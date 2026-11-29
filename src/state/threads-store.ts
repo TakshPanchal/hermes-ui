@@ -27,6 +27,8 @@ export interface ThreadsStore {
   respondApproval(sessionId: string, promptId: string, choice: string): Promise<void>
   respondClarify(sessionId: string, promptId: string, answer: string): Promise<void>
   rename(sessionId: string, title: string): Promise<void>
+  /** Archive (`true`) or restore a thread: archived threads keep their messages but leave every client's default list. */
+  archive(sessionId: string, archived: boolean): Promise<void>
   remove(sessionId: string): Promise<void>
   setModel(sessionId: string, selection: ModelSelection, confirm?: string): Promise<ModelSwitchResult>
   setReasoning(sessionId: string, effort: string | null): Promise<void>
@@ -189,6 +191,13 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
       const result = await fenced(sessionId, current => deps.client.request('session.mutate', { session_id: sessionId, request_id: newId(), expected_revision: current.revision, operation: 'rename', payload: { title } }))
       applyMutationReceipt(sessionId, result, { title })
       deps.onTitle?.(sessionId, title)
+    }, threads[sessionId])
+  }
+
+  async function archive(sessionId: string, archived: boolean): Promise<void> {
+    await withMutationTarget(sessionId, async () => {
+      const result = await fenced(sessionId, current => deps.client.request('session.mutate', { session_id: sessionId, request_id: newId(), expected_revision: current.revision, operation: 'archive', payload: { archived } }))
+      applyMutationReceipt(sessionId, result, {})
     }, threads[sessionId])
   }
 
@@ -552,7 +561,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     return state
   }
 
-  return { get, status, running, attachedIds, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, remove, setModel, setReasoning, branch, rewind, markRead, dispose }
+  return { get, status, running, attachedIds, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, archive, remove, setModel, setReasoning, branch, rewind, markRead, dispose }
 }
 
 /** Once per frame while the tab is visible. A hidden tab gets no frames, so a timer runs the callback

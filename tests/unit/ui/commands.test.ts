@@ -27,6 +27,7 @@ function app(): App {
       groups: () => [{ key: '/work/a', cwd: '/work/a', label: 'a', newest: 2, rows: [{ session_id: 'newest' }, { session_id: 'older' }] }],
       rows: () => [],
       isRunning: () => false,
+      isArchived: () => false,
     } as unknown as App['sessions'],
     models: {} as App['models'],
     connection: {} as App['connection'],
@@ -49,7 +50,7 @@ function paletteApp(search: App['sessions']['search'], activeId?: string) {
     app: {
       client: {} as App['client'],
       threads: { get: () => ({ running: false }) } as unknown as App['threads'],
-      sessions: { rows: () => [row('local', 'Local thread')], groups: () => [], isRunning: () => false, search } as unknown as App['sessions'],
+      sessions: { rows: () => [row('local', 'Local thread')], groups: () => [], isRunning: () => false, isArchived: () => false, search } as unknown as App['sessions'],
       models: {} as App['models'],
       connection: {} as App['connection'],
       ui: {
@@ -69,6 +70,8 @@ function paletteApp(search: App['sessions']['search'], activeId?: string) {
         sidebarCollapsed: () => false,
         collapsedGroups: () => new Set<string>(),
         toggleGroup: vi.fn(),
+        archiveOpen: () => false,
+        toggleArchive: vi.fn(),
       },
       attention: {} as App['attention'],
     } as App,
@@ -104,6 +107,7 @@ describe('palette commands', () => {
     const commands = buildCommands(app())
 
     expect(commands.find((command) => command.id === 'delete-thread')?.disabled).toBe('Stop the turn first')
+    expect(commands.find((command) => command.id === 'archive-thread')?.disabled).toBe('Stop the turn first')
     expect(commands.find((command) => command.id === 'new-thread')?.hint).toBe('⌘N')
     expect(commands.find((command) => command.id === 'jump:/work/a')?.label).toBe('Jump to project: a')
     expect(commands.map((command) => command.label)).toContain('Theme: Dark')
@@ -118,6 +122,16 @@ describe('palette commands', () => {
     sessions.isRunning = () => true
 
     expect(buildCommands(value).find(command => command.id === 'delete-thread')?.disabled).toBe('Stop the turn first')
+  })
+
+  it('offers Unarchive for an active thread archived here', () => {
+    const value = app()
+    const sessions = value.sessions as unknown as { isArchived: (sessionId: string) => boolean }
+    sessions.isArchived = sessionId => sessionId === 'running'
+    const ids = buildCommands(value).map(command => command.id)
+
+    expect(ids).toContain('unarchive-thread')
+    expect(ids).not.toContain('archive-thread')
   })
 
   it('deduplicates project jumps by path', () => {
@@ -319,9 +333,10 @@ describe('Palette', () => {
           createComponent(Palette, {}),
           createComponent(ThreadRow, {
             row: row('rename-me', 'Rename me'),
-            model: { glyph: 'none', line2: 'gpt · now', shortcut: '⌘1', canDelete: true },
+            model: { glyph: 'none', age: 'now', detail: 'gpt · now', shortcut: '⌘1', canDelete: true },
             onOpen: vi.fn(),
             onRename: vi.fn(),
+            onArchive: vi.fn(),
             onDelete: vi.fn(),
           }),
         ]

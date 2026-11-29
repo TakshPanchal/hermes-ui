@@ -7,7 +7,11 @@ export type Glyph = 'needs-you' | 'working' | 'unread' | 'error' | 'none'
 
 export interface RowModel {
   glyph: Glyph
-  line2: string
+  /** Relative last activity, shown at the row's right edge. */
+  age: string
+  /** Live status, or model and age: the row's tooltip. */
+  detail: string
+  /** Present for the first nine threads in visible order, which ⌘1–9 open. */
   shortcut: string | null
   canDelete: boolean
 }
@@ -33,10 +37,12 @@ export function rowModel(input: {
           ? 'unread'
           : 'none'
   const liveText = input.thread ? liveStatusText(input.thread) : null
+  const age = relativeTime(rowActivity(input.row), input.nowMs)
   return {
     glyph,
-    line2: liveText ?? (running ? 'working…' : [input.row.model, relativeTime(rowActivity(input.row), input.nowMs)].filter(Boolean).join(' · ')),
-    shortcut: input.index < 9 ? `${input.isMac ? '⌘' : 'Ctrl+'}${input.index + 1}` : null,
+    age,
+    detail: liveText ?? (running ? 'working…' : [input.row.model, age].filter(Boolean).join(' · ')),
+    shortcut: input.index >= 0 && input.index < 9 ? `${input.isMac ? '⌘' : 'Ctrl+'}${input.index + 1}` : null,
     canDelete: !running,
   }
 }
