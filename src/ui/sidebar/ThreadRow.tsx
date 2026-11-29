@@ -35,6 +35,7 @@ export function ThreadRow(props: {
   active?: boolean
   onOpen: () => void
   onRename: (title: string) => void
+  onBranch?: () => void
   onDelete: () => void
 }): JSX.Element {
   const [editing, setEditing] = createSignal(false)
@@ -129,6 +130,7 @@ export function ThreadRow(props: {
           }, 0)
         }}>
           <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
+          <Show when={props.onBranch}><DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Copy this thread into a new one' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={() => props.onBranch?.()}>Branch</DropdownMenu.Item></Show>
           <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

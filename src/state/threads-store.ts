@@ -12,6 +12,7 @@ export interface SendInput { text: string; images: AttachedImage[] }
 export type ModelSwitchResult =
   | { status: 'applied' }
   | { status: 'confirmation_required'; confirm: string; message: string; targetModel: string; targetProvider: string }
+export interface BranchResult { sessionId: string; text: string | null }
 export interface ThreadsStore {
   get(sessionId: string): ThreadState | undefined
   status(sessionId: string): ThreadStatus | null
@@ -29,6 +30,10 @@ export interface ThreadsStore {
   remove(sessionId: string): Promise<void>
   setModel(sessionId: string, selection: ModelSelection, confirm?: string): Promise<ModelSwitchResult>
   setReasoning(sessionId: string, effort: string | null): Promise<void>
+  /** Copy the thread into a new one. With `userTurnId`, copy only what precedes that message and return its text to re-ask. */
+  branch(sessionId: string, opts?: { userTurnId?: string; title?: string }): Promise<BranchResult>
+  /** Take the transcript back to just before a user message; returns that message's text to edit and resend. */
+  rewind(sessionId: string, userTurnId: string): Promise<string>
   markRead(sessionId: string): void
   dispose(): void
 }
@@ -46,7 +51,7 @@ export interface ThreadsStoreDeps {
 
 export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   const [threads, setThreads] = createStore<Record<string, ThreadState>>({})
-  const scheduleFlush = deps.scheduleFlush ?? (callback => requestAnimationFrame(callback))
+  const scheduleFlush = deps.scheduleFlush ?? nextFrameOrSoon
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? (() => crypto.randomUUID())
   const isActive = deps.isActive ?? (() => false)
@@ -218,6 +223,56 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     }, threads[sessionId])
   }
 
+  async function branch(sessionId: string, opts: { userTurnId?: string; title?: string } = {}): Promise<BranchResult> {
+    let branched: BranchResult | undefined
+    await withMutationTarget(sessionId, async () => {
+      requireIdle(sessionId)
+      const payload: { title?: string; through_message_id?: number } = {}
+      if (opts.title !== undefined && opts.title.trim() !== '') payload.title = opts.title.trim()
+      let text: string | null = null
+      if (opts.userTurnId !== undefined) {
+        const turn = await savedUserTurn(sessionId, opts.userTurnId)
+        if (turn.forkRowId === null || turn.forkRowId === undefined) throw new Error('Nothing comes before the first message; start a new thread instead')
+        payload.through_message_id = turn.forkRowId
+        text = turn.text
+      }
+      const result: unknown = await fenced(sessionId, current => deps.client.request('session.mutate', { session_id: sessionId, request_id: newId(), expected_revision: current.revision, expected_generation: current.executionGeneration, operation: 'branch', payload }))
+      applyMutationReceipt(sessionId, result, {})
+      const child = isRecord(result) ? result.branched_session_id : undefined
+      if (typeof child !== 'string' || child === '') throw new Error('Hermes did not return the new thread')
+      branched = { sessionId: child, text }
+    }, threads[sessionId])
+    return branched!
+  }
+
+  async function rewind(sessionId: string, userTurnId: string): Promise<string> {
+    requireIdle(sessionId)
+    const turn = await savedUserTurn(sessionId, userTurnId)
+    const result: unknown = await fenced(sessionId, current => deps.client.request('session.mutate', { session_id: sessionId, request_id: newId(), expected_revision: current.revision, expected_generation: current.executionGeneration, operation: 'rewind', payload: { target_message_id: turn.rowId! } }))
+    applyMutationReceipt(sessionId, result, {})
+    await queueSessionWork(sessionId, () => fullResume(sessionId))
+    const target = isRecord(result) && isRecord(result.target_message) ? result.target_message.content : undefined
+    return typeof target === 'string' ? target : turn.text
+  }
+
+  function requireIdle(sessionId: string): void {
+    const state = requireThread(sessionId)
+    if (state.running || state.prompts.length > 0) throw new Error('Stop the turn first')
+  }
+
+  /** The user turn with its stored row id. A message sent from this tab has none until the thread is re-read. */
+  async function savedUserTurn(sessionId: string, userTurnId: string): Promise<UserTurn> {
+    const users = (): UserTurn[] => requireThread(sessionId).turns.filter((turn): turn is UserTurn => turn.kind === 'user')
+    const ordinal = users().findIndex(turn => turn.id === userTurnId)
+    if (ordinal < 0) throw new Error(`User turn not found: ${userTurnId}`)
+    const original = users()[ordinal]!
+    if (typeof original.rowId === 'number') return original
+    await queueSessionWork(sessionId, () => fullResume(sessionId))
+    const saved = users()[ordinal]
+    if (saved === undefined || typeof saved.rowId !== 'number' || saved.text !== original.text) throw new Error('This message is not saved yet; try again in a moment')
+    return saved
+  }
+
   function markRead(sessionId: string): void {
     const state = threads[sessionId]
     if (state !== undefined && state.unread) replace(sessionId, { ...state, unread: false })
@@ -291,7 +346,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   async function fullResume(sessionId: string): Promise<void> {
-    const snapshot = await call(() => deps.client.request('session.resume', { session_id: sessionId }), sessionId)
+    const snapshot = await call(() => deps.client.request('session.resume', { session_id: sessionId, display_projection: true }), sessionId)
     const pending = drainPending(sessionId)
     const current = threads[sessionId]
     if (current === undefined) return
@@ -317,7 +372,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   async function resumeIntoStore(sessionId: string, omitMessages: boolean, seedIfMissing = false): Promise<void> {
-    const snapshot = await call(() => deps.client.request('session.resume', omitMessages ? { session_id: sessionId, omit_messages: true } : { session_id: sessionId }), sessionId)
+    const snapshot = await call(() => deps.client.request('session.resume', omitMessages ? { session_id: sessionId, omit_messages: true } : { session_id: sessionId, display_projection: true }), sessionId)
     drainPending(sessionId)
     const previous = threads[sessionId]
     if (omitMessages && previous === undefined && !seedIfMissing) return
@@ -497,7 +552,21 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     return state
   }
 
-  return { get, status, running, attachedIds, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, remove, setModel, setReasoning, markRead, dispose }
+  return { get, status, running, attachedIds, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, remove, setModel, setReasoning, branch, rewind, markRead, dispose }
+}
+
+/** Once per frame while the tab is visible. A hidden tab gets no frames, so a timer runs the callback
+ *  instead: a background thread must still reach "needs you" or "finished" to raise its notification. */
+export function nextFrameOrSoon(callback: () => void, fallbackMs = 250): void {
+  let done = false
+  const run = () => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    callback()
+  }
+  const timer = setTimeout(run, fallbackMs)
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
 }
 
 function createParams(input: CreateInput, requestId: string, version: string) {
@@ -521,6 +590,10 @@ function createParams(input: CreateInput, requestId: string, version: string) {
   }
   if (input.reasoning !== null) params.reasoning = input.reasoning
   return params
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }
 
 function isConnectionFailure(error: unknown): boolean {

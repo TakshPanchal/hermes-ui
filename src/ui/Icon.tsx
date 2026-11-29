@@ -1,6 +1,6 @@
 import type { JSX } from 'solid-js'
 
-type IconName = 'plus' | 'search' | 'paperclip' | 'send' | 'stop' | 'chevron' | 'more' | 'x' | 'check' | 'copy' | 'retry' | 'pen' | 'arrow-up'
+type IconName = 'plus' | 'search' | 'paperclip' | 'send' | 'stop' | 'chevron' | 'more' | 'x' | 'check' | 'copy' | 'retry' | 'pen' | 'arrow-up' | 'branch'
 
 export function Icon(props: { name: IconName; class?: string }): JSX.Element {
   const paths: Record<IconName, JSX.Element> = {
@@ -17,6 +17,7 @@ export function Icon(props: { name: IconName; class?: string }): JSX.Element {
     retry: <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5" />,
     pen: <path d="M10.5 2.5 13.5 5.5 6 13H3v-3l7.5-7.5ZM9 4l3 3" />,
     'arrow-up': <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />,
+    branch: <><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="6" r="1.5" /><path d="M4.5 5v6M11.5 7.5c0 2.5-3.5 2-7 3.5" /></>,
   }
   return <svg class={props.class} width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{paths[props.name]}</svg>
 }

@@ -2,6 +2,7 @@ import type { App } from '../../app-context'
 import { deleteWithUndo } from '../sidebar/ThreadRow'
 import { cwdForNewThread } from '../../lib/new-thread-cwd'
 import { displayPath } from '../../state/sessions'
+import { branchThread } from '../thread-actions'
 
 export interface PaletteCommand {
   id: string
@@ -32,6 +33,7 @@ export function buildCommands(app: App): PaletteCommand[] {
   ]
   if (activeId) {
     commands.push({ id: 'rename-thread', label: 'Rename thread', run: () => rename(app, activeId) })
+    commands.push({ id: 'branch-thread', label: 'Branch thread', detail: 'Copy into a new thread', disabled: active?.running || app.sessions.isRunning(activeId) ? 'Stop the turn first' : undefined, run: () => void branchThread(app, activeId) })
     commands.push({ id: 'delete-thread', label: 'Delete thread', disabled: active?.running || app.sessions.isRunning(activeId) ? 'Stop the turn first' : undefined, run: () => deleteWithUndo(app, activeId) })
   }
   for (const theme of ['system', 'light', 'dark'] as const) {

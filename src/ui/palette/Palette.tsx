@@ -1,5 +1,5 @@
 import * as Dialog from '@kobalte/core/dialog'
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack, type JSX } from 'solid-js'
 import { useApp } from '../../app-context'
 import { rankLocal } from '../../state/sessions'
 import type { SessionRow } from '../../state/types'
@@ -49,7 +49,7 @@ export function Palette(): JSX.Element {
     if (!app.ui.paletteOpen()) return
     focusBeforeOpen = document.activeElement instanceof HTMLElement ? document.activeElement : null
     skipFocusRestore = false
-    setQuery('')
+    setQuery(untrack(() => app.ui.paletteSeed()))
     setServerRows(null)
     setSelected(0)
     queueMicrotask(() => input?.focus())

@@ -22,8 +22,41 @@ describe('thread reducer', () => {
       { role: 'user', text: 'hello' },
       { role: 'assistant', text: 'hi', reasoning: 'brief' },
       { role: 'tool', tool_call_id: 'tool-1', name: 'shell', args: { command: 'pwd' }, content: 'done' },
-    ])).toMatchObject([{ kind: 'user', text: 'hello' }, { kind: 'assistant', reasoning: 'brief' }, { kind: 'assistant', parts: [{ kind: 'tool', tool: { id: 'tool-1', status: 'done' } }] }])
+    ])).toMatchObject([{ kind: 'user', text: 'hello' }, { kind: 'assistant', reasoning: 'brief', parts: [{ kind: 'text', text: 'hi' }, { kind: 'tool', tool: { id: 'tool-1', name: 'shell', status: 'done' } }] }])
     expect(promptFromCanonical({ kind: 'approval', prompt_id: 'p1', execution_generation: 4, choices: ['once'], command: 'ls' })).toEqual({ kind: 'approval', promptId: 'p1', executionGeneration: 4, choices: ['once'], command: 'ls', description: null })
+  })
+
+  it('reads raw stored rows, skips rows nobody typed, and records where a fork of each message ends', () => {
+    const turns = turnsFromMessages([
+      { role: 'user', content: 'first', row_id: 10 },
+      { role: 'assistant', content: '', reasoning: 'plan', row_id: 11, tool_calls: [{ id: 't1' }] },
+      { role: 'tool', content: 'ok', tool_call_id: 't1', tool_name: 'terminal', row_id: 12 },
+      { role: 'assistant', content: 'done', row_id: 13 },
+      { role: 'session_meta', content: null, row_id: 14 },
+      { role: 'assistant', content: '', display_kind: 'hidden', row_id: 15 },
+      { role: 'user', content: 'batch finished', display_kind: 'internal_notification', row_id: 16 },
+      { role: 'user', content: 'second', row_id: 17 },
+    ])
+    expect(turns).toMatchObject([
+      { kind: 'user', text: 'first', rowId: 10, forkRowId: null },
+      { kind: 'assistant', reasoning: 'plan', parts: [{ kind: 'tool', tool: { id: 't1', name: 'terminal', resultText: 'ok' } }, { kind: 'text', text: 'done' }] },
+      { kind: 'user', text: 'second', rowId: 17, forkRowId: 16 },
+    ])
+    expect(turns).toHaveLength(3)
+  })
+
+  it('prefers the display projection of a snapshot and finds fork points in the stored rows', () => {
+    const seeded = seedThread({
+      session_id: 's1', stored_session_id: 's1', message_count: 3, running: false, authority_epoch: 1, replay_epoch: 'e', last_sequence: 0,
+      subscription_id: 'sub', revision: 1, execution_generation: 0, pending: [], prompts: [], info: { desktop_protocol: 'hermes-gateway-v1' },
+      messages: [{ role: 'user', content: 'raw one', row_id: 1 }, { role: 'assistant', content: 'raw reply', row_id: 2 }, { role: 'tool', content: '{}', row_id: 3 }, { role: 'user', content: 'raw two', row_id: 4 }],
+      display_messages: [{ role: 'user', text: 'one', row_id: 1 }, { role: 'assistant', text: 'reply', row_id: 2 }, { role: 'tool', name: 'terminal', context: 'ls', args: { command: 'ls' }, tool_call_id: 't' }, { role: 'user', text: 'two', row_id: 4 }],
+    })
+    expect(seeded.turns).toMatchObject([
+      { kind: 'user', text: 'one', rowId: 1, forkRowId: null },
+      { kind: 'assistant', parts: [{ kind: 'text', text: 'reply' }, { kind: 'tool', tool: { name: 'terminal', context: 'ls', args: { command: 'ls' } } }] },
+      { kind: 'user', text: 'two', rowId: 4, forkRowId: 3 },
+    ])
   })
 
   it('keeps transcript turns when adopting a resume and appends optimistic user turns', () => {

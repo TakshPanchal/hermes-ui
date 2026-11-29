@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AnyGatewayEvent, MethodName, ParamsOf, ResultOf } from '../../../src/gateway/protocol'
 import type { ClientStatus, GatewayClientLike, ReadyInfo } from '../../../src/gateway/client'
 import { DisconnectedError, RpcError, TimeoutError } from '../../../src/gateway/client'
-import { createThreadsStore } from '../../../src/state/threads-store'
+import { createThreadsStore, nextFrameOrSoon } from '../../../src/state/threads-store'
 import type { ThreadsStore } from '../../../src/state/threads-store'
 
 class FakeClient implements GatewayClientLike {
@@ -68,6 +68,31 @@ function requestSessionId(params: unknown): string {
 
 
 
+describe('nextFrameOrSoon', () => {
+  it('still runs, once, when the tab is hidden and no animation frame arrives', () => {
+    vi.useFakeTimers()
+    const frames: Array<() => void> = []
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return 1 })
+    try {
+      const hidden = vi.fn()
+      nextFrameOrSoon(hidden)
+      vi.advanceTimersByTime(250)
+      expect(hidden).toHaveBeenCalledTimes(1)
+      frames.forEach(frame => frame())
+      expect(hidden).toHaveBeenCalledTimes(1)
+
+      const visible = vi.fn()
+      nextFrameOrSoon(visible)
+      frames.at(-1)!()
+      vi.advanceTimersByTime(1000)
+      expect(visible).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('threads store', () => {
   it('opens, optimistically sends, batches events, and marks an inactive completed thread unread', async () => {
     const client = new FakeClient()
@@ -82,6 +107,78 @@ describe('threads store', () => {
     expect(store.get('s1')?.turns).toContainEqual(expect.objectContaining({ kind: 'user', text: 'hello' }))
     expect(store.get('s1')?.unread).toBe(true)
     expect(client.calls).toContainEqual({ method: 'prompt.submit', params: { session_id: 's1', text: 'hello', submission_id: 'id-1' } })
+  })
+
+  it('branches the whole thread, or only what precedes a chosen message', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', { ...snapshot(), messages: [{ role: 'user', content: 'one', row_id: 1 }, { role: 'assistant', content: 'reply', row_id: 2 }, { role: 'user', content: 'two', row_id: 3 }] })
+    client.queueReplies('session.mutate', [
+      { session_id: 's1', revision: 5, operation: 'branch', branched_session_id: 'whole', copied_messages: 3 },
+      { session_id: 's1', revision: 6, operation: 'branch', branched_session_id: 'partial', copied_messages: 2 },
+    ])
+    const store = createThreadsStore({ client, version: '1', newId: () => 'request-1', scheduleFlush: callback => callback() })
+    await store.open('s1')
+    const second = store.get('s1')!.turns.filter(turn => turn.kind === 'user')[1]!
+
+    expect(await store.branch('s1', { title: 'Copy' })).toEqual({ sessionId: 'whole', text: null })
+    expect(await store.branch('s1', { userTurnId: second.id })).toEqual({ sessionId: 'partial', text: 'two' })
+
+    const mutations = client.calls.filter(call => call.method === 'session.mutate').map(call => call.params)
+    expect(mutations).toEqual([
+      { session_id: 's1', request_id: 'request-1', expected_revision: 4, expected_generation: 7, operation: 'branch', payload: { title: 'Copy' } },
+      { session_id: 's1', request_id: 'request-1', expected_revision: 5, expected_generation: 7, operation: 'branch', payload: { through_message_id: 2 } },
+    ])
+    const first = store.get('s1')!.turns.find(turn => turn.kind === 'user')!
+    await expect(store.branch('s1', { userTurnId: first.id })).rejects.toThrow(/first message/)
+  })
+
+  it('rewinds to a message, rebuilds the transcript, and hands back the text to edit', async () => {
+    const client = new FakeClient()
+    const before = { ...snapshot(), messages: [{ role: 'user', content: 'one', row_id: 1 }, { role: 'assistant', content: 'reply', row_id: 2 }, { role: 'user', content: 'two', row_id: 3 }, { role: 'assistant', content: 'second reply', row_id: 4 }] }
+    const after = { ...snapshot(), revision: 5, messages: before.messages.slice(0, 2) }
+    client.queueReplies('session.resume', [before, after])
+    client.replies.set('session.mutate', { session_id: 's1', revision: 5, operation: 'rewind', rewound_count: 2, target_message: { id: 3, content: 'two as stored' } })
+    const store = createThreadsStore({ client, version: '1', newId: () => 'request-1', scheduleFlush: callback => callback() })
+    await store.open('s1')
+    const second = store.get('s1')!.turns.filter(turn => turn.kind === 'user')[1]!
+
+    expect(await store.rewind('s1', second.id)).toBe('two as stored')
+
+    expect(client.calls).toContainEqual({ method: 'session.mutate', params: { session_id: 's1', request_id: 'request-1', expected_revision: 4, expected_generation: 7, operation: 'rewind', payload: { target_message_id: 3 } } })
+    expect(store.get('s1')!.turns.map(turn => turn.kind === 'user' ? turn.text : 'assistant')).toEqual(['one', 'assistant'])
+    expect(store.get('s1')!.revision).toBe(5)
+  })
+
+  it('re-reads the thread to find the stored row of a message sent from this tab before rewinding', async () => {
+    const client = new FakeClient()
+    client.queueReplies('session.resume', [
+      snapshot(),
+      { ...snapshot(), messages: [{ role: 'user', content: 'hello', row_id: 9 }, { role: 'assistant', content: 'hi', row_id: 10 }] },
+      snapshot(),
+    ])
+    client.replies.set('prompt.submit', { status: 'started', outcome: null, authority_epoch: 1, execution_generation: 7 })
+    client.replies.set('session.mutate', { session_id: 's1', revision: 5, operation: 'rewind', rewound_count: 2, target_message: { id: 9, content: 'hello' } })
+    const store = createThreadsStore({ client, version: '1', newId: () => 'id-1', scheduleFlush: callback => callback(), isActive: () => true })
+    await store.open('s1')
+    await store.send('s1', { text: 'hello', images: [] })
+    client.emit({ type: 'message.start', session_id: 's1', seq: 1, payload: {} } as never)
+    client.emit({ type: 'message.complete', session_id: 's1', seq: 2, payload: { status: 'complete', text: 'hi' } } as never)
+    const sent = store.get('s1')!.turns.find(turn => turn.kind === 'user')!
+
+    expect(await store.rewind('s1', sent.id)).toBe('hello')
+    expect(client.calls.filter(call => call.method === 'session.mutate').map(call => call.params)).toMatchObject([{ operation: 'rewind', payload: { target_message_id: 9 } }])
+  })
+
+  it('refuses to branch or rewind while a turn is running', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', { ...snapshot(), running: true, messages: [{ role: 'user', content: 'one', row_id: 1 }] })
+    const store = createThreadsStore({ client, version: '1', scheduleFlush: callback => callback() })
+    await store.open('s1')
+    const first = store.get('s1')!.turns[0]!
+
+    await expect(store.branch('s1')).rejects.toThrow('Stop the turn first')
+    await expect(store.rewind('s1', first.id)).rejects.toThrow('Stop the turn first')
+    expect(client.calls.some(call => call.method === 'session.mutate')).toBe(false)
   })
 
   it('omits unset cwd and reasoning when creating a thread', async () => {
@@ -400,7 +497,7 @@ describe('threads store', () => {
     mutation.resolve({ session_id: 's1', operation: 'rename', revision: 5 })
     await rename
 
-    expect(client.calls).toContainEqual({ method: 'session.resume', params: { session_id: 's1' } })
+    expect(client.calls).toContainEqual({ method: 'session.resume', params: { session_id: 's1', display_projection: true } })
     expect(store.get('s1')).toBeDefined()
   })
 

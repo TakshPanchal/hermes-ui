@@ -33,6 +33,7 @@ type Options = {
   defaultSelection?: () => { model: string; provider: string } | null
   result?: () => ModelOptionsResult | undefined
   recentCwds?: string[]
+  draft?: string
 }
 
 function makeApp(opts: Options = {}) {
@@ -43,17 +44,21 @@ function makeApp(opts: Options = {}) {
   const setReasoning = opts.setReasoning ?? vi.fn().mockResolvedValue(undefined)
   const insert = vi.fn()
   const openThread = vi.fn()
+  const openPalette = vi.fn()
+  const branch = vi.fn().mockResolvedValue({ sessionId: 'child', text: null })
+  const refresh = vi.fn().mockResolvedValue(undefined)
+  const drafts = new Map<string, string>(opts.draft ? [['s1', opts.draft]] : [])
   const value: App = {
     client: { request: opts.request ?? vi.fn() } as unknown as App['client'],
     threads: {
-      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning,
+      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning, branch,
       open: vi.fn().mockResolvedValue(undefined), leave: vi.fn().mockResolvedValue(undefined), markRead: vi.fn(),
     } as unknown as App['threads'],
-    sessions: { insert, row: () => undefined, recentCwds: () => opts.recentCwds ?? [] } as unknown as App['sessions'],
+    sessions: { insert, refresh, row: () => undefined, recentCwds: () => opts.recentCwds ?? [] } as unknown as App['sessions'],
     models: { choices: () => opts.choices ?? [], defaultSelection: opts.defaultSelection ?? (() => null), result: opts.result ?? (() => undefined) } as App['models'],
-    connection: {} as App['connection'], ui: { openThread } as unknown as App['ui'], attention: {} as App['attention'],
+    connection: {} as App['connection'], ui: { openThread, openPalette, draftFor: (id: string) => drafts.get(id), clearDraft: (id: string) => void drafts.delete(id), setDraft: vi.fn() } as unknown as App['ui'], attention: {} as App['attention'],
   }
-  return { value, send, create, interrupt, setModel, setReasoning, insert, openThread }
+  return { value, send, create, interrupt, setModel, setReasoning, insert, openThread, openPalette, branch }
 }
 
 function imageInput(container: HTMLElement): HTMLInputElement {
@@ -103,6 +108,42 @@ describe('Composer', () => {
     await fireEvent.input(input, { target: { value: 'line one' } })
     await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
     expect(setup.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the session commands itself instead of sending them to Hermes', async () => {
+    const setup = makeApp()
+    const rewindRequests: unknown[] = []
+    const onRewind = (event: Event) => rewindRequests.push((event as CustomEvent).detail)
+    window.addEventListener('hermes-ui:rewind', onRewind)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="existing" sessionId="s1" /></AppContext.Provider>)
+    const input = result.getByTestId('composer-input') as HTMLTextAreaElement
+    const type = async (value: string) => {
+      await fireEvent.input(input, { target: { value } })
+      await fireEvent.keyDown(input, { key: 'Enter' })
+    }
+
+    await type('/sessions')
+    await type('/resume nfc review')
+    await type('/fork Other approach')
+    await type('/rewind')
+    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('child'))
+    window.removeEventListener('hermes-ui:rewind', onRewind)
+
+    expect(setup.openPalette.mock.calls).toEqual([[], ['nfc review']])
+    expect(setup.branch).toHaveBeenCalledWith('s1', { title: 'Other approach' })
+    expect(rewindRequests).toEqual([{ sessionId: 's1' }])
+    expect(setup.send).not.toHaveBeenCalled()
+    expect(input.value).toBe('')
+
+    await type('/model fast')
+    await waitFor(() => expect(setup.send).toHaveBeenCalledWith('s1', { text: '/model fast', images: [] }))
+  })
+
+  it('places a waiting draft in the message box', async () => {
+    const setup = makeApp({ draft: 'ask this again' })
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="existing" sessionId="s1" /></AppContext.Provider>)
+    await waitFor(() => expect((result.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('ask this again'))
+    expect(setup.value.ui.draftFor('s1')).toBeUndefined()
   })
 
   it('does not submit Enter text while the current thread is running', async () => {

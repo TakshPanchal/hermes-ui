@@ -2,29 +2,52 @@ import type { CanonicalPendingPrompt, CanonicalSnapshot, TranscriptMessage } fro
 import type { AnyGatewayEvent } from '../gateway/protocol'
 import type { AssistantPart, AssistantTurn, Prompt, ThreadState, ThreadStatus, ToolCall, Turn, UserTurn } from './types'
 
-export function turnsFromMessages(messages: TranscriptMessage[]): Turn[] {
-  return messages.map((message, index): Turn => {
-    if (message.role === 'user') return { kind: 'user', id: `history-user-${index}`, text: stringValue(message.text), images: [], submissionId: null }
-    const text = stringValue(message.text)
+const HIDDEN_DISPLAY_KINDS = new Set(['hidden', 'internal_notification'])
+
+/** Transcript rows → turns. Accepts the gateway's display projection (`text`, `name`, `args`) and raw stored
+ *  rows (`content`, `tool_name`). Consecutive assistant and tool rows become one assistant turn, as a live turn is.
+ *  `stored` is the raw row list, used only to find the row that precedes each user message. */
+export function turnsFromMessages(messages: TranscriptMessage[], stored: TranscriptMessage[] = messages): Turn[] {
+  const storedRowIds = stored.flatMap(row => typeof row.row_id === 'number' ? [row.row_id] : [])
+  const turns: Turn[] = []
+  messages.forEach((message, index) => {
+    if (typeof message.display_kind === 'string' && HIDDEN_DISPLAY_KINDS.has(message.display_kind)) return
+    const text = stringValue(message.text) || stringValue(message.content)
+    if (message.role === 'user') {
+      const rowId = nullableNumber(message.row_id)
+      const position = rowId === null ? -1 : storedRowIds.indexOf(rowId)
+      turns.push({ kind: 'user', id: `history-user-${index}`, text, images: [], submissionId: null, rowId, forkRowId: position > 0 ? storedRowIds[position - 1]! : null })
+      return
+    }
+    if (message.role !== 'assistant' && message.role !== 'tool') return
     const reasoning = stringValue(message.reasoning)
+    let part: AssistantPart | null = null
     if (message.role === 'tool') {
-      const tool: ToolCall = {
+      part = { kind: 'tool', tool: {
         id: stringValue(message.tool_call_id) || `history-tool-${index}`,
-        name: stringValue(message.name) || 'tool',
+        name: stringValue(message.name) || stringValue(message.tool_name) || 'tool',
         context: nullableString(message.context),
         args: objectOrNull(message.args),
         argsText: null,
         status: 'done',
         durationS: null,
         summary: null,
-        resultText: text || stringValue(message.content),
+        resultText: text || null,
         inlineDiff: null,
         progress: null,
-      }
-      return assistant(`history-assistant-${index}`, null, [{ kind: 'tool', tool }], reasoning, 'complete')
+      } }
+    } else if (text !== '') {
+      part = { kind: 'text', text }
     }
-    return assistant(`history-assistant-${index}`, null, text === '' ? [] : [{ kind: 'text', text }], reasoning, 'complete')
+    if (part === null && reasoning === '') return
+    const last = turns.at(-1)
+    if (last?.kind === 'assistant') {
+      turns[turns.length - 1] = { ...last, parts: part === null ? last.parts : [...last.parts, part], reasoning: [last.reasoning, reasoning].filter(Boolean).join('\n\n') }
+      return
+    }
+    turns.push(assistant(`history-assistant-${index}`, null, part === null ? [] : [part], reasoning, 'complete'))
   })
+  return turns
 }
 
 export function promptFromCanonical(prompt: CanonicalPendingPrompt): Prompt {
@@ -48,7 +71,7 @@ export function seedThread(snapshot: CanonicalSnapshot): ThreadState {
     model: snapshot.info.model ?? null,
     provider: snapshot.info.provider ?? null,
     reasoningEffort: snapshot.info.reasoning_effort ?? null,
-    turns: turnsFromMessages(snapshot.messages),
+    turns: turnsFromMessages(snapshot.display_messages ?? snapshot.messages, snapshot.messages),
     running: snapshot.running,
     prompts: snapshot.prompts.map(promptFromCanonical),
     error: null,

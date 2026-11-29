@@ -31,6 +31,42 @@ describe('TurnView images', () => {
     expect(screen.getByText('no-preview.png')).toBeTruthy()
   })
 
+  it('rewinds only after an inline confirmation and puts the message back in the message box', async () => {
+    const rewind = vi.fn().mockResolvedValue('Attached images')
+    const setDraft = vi.fn()
+    const value = { threads: { rewind }, sessions: { refresh: vi.fn().mockResolvedValue(undefined) }, ui: { setDraft } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={value}><TurnView sessionId="s1" turn={userTurn} previous={undefined} running={false} last lastUser /></AppContext.Provider>)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit and resend' }))
+    expect(rewind).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('group', { name: 'Confirm rewind' })).toBeNull()
+
+    window.dispatchEvent(new CustomEvent('hermes-ui:rewind', { detail: { sessionId: 's1' } }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Rewind' }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(rewind).toHaveBeenCalledWith('s1', 'u1')
+    expect(setDraft).toHaveBeenCalledWith('s1', 'Attached images')
+  })
+
+  it('forks from a message into a new thread and hides both actions while a turn runs', async () => {
+    const branch = vi.fn().mockResolvedValue({ sessionId: 'child', text: 'Attached images' })
+    const setDraft = vi.fn()
+    const openThread = vi.fn()
+    const value = { threads: { branch }, sessions: { row: () => undefined, insert: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined) }, ui: { setDraft, openThread } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={value}><TurnView sessionId="s1" turn={userTurn} previous={undefined} running={false} last /></AppContext.Provider>)
+    await fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(branch).toHaveBeenCalledWith('s1', { userTurnId: 'u1' })
+    expect(setDraft).toHaveBeenCalledWith('child', 'Attached images')
+    expect(openThread).toHaveBeenCalledWith('child')
+
+    const running = render(() => <AppContext.Provider value={value}><TurnView sessionId="s2" turn={userTurn} previous={undefined} running last /></AppContext.Provider>)
+    expect(running.queryByRole('button', { name: 'Edit and resend' })).toBeNull()
+  })
+
   it('reports a retry failure instead of leaving it unhandled', async () => {
     const retry = vi.fn(() => Promise.reject(new Error('retry failed')))
     const error = vi.spyOn(toasts, 'error').mockImplementation(() => undefined)

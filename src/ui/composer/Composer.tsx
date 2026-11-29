@@ -1,10 +1,12 @@
-import { For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js'
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from 'solid-js'
 import { attachImage, type AttachedImage } from '../../gateway/images'
 import { reasoningLevels } from '../../state/models'
 import type { ModelSelection, SessionRow } from '../../state/types'
 import { useApp } from '../../app-context'
 import { Icon } from '../Icon'
+import { parseSlash, type SlashCommand } from '../../lib/slash'
 import { toasts } from '../toasts'
+import { branchThread } from '../thread-actions'
 import { ChipView } from './Chip'
 import { addFiles, canSend, readyImages, withPreview, type Chip } from './chips'
 import { ModelPicker } from './ModelPicker'
@@ -69,8 +71,34 @@ export function Composer(props: { mode: 'existing'; sessionId: string } | { mode
     })
     requestAnimationFrame(resize)
   }
+  createEffect(() => {
+    const id = sessionId()
+    const draft = id ? app.ui.draftFor(id) : undefined
+    if (id === null || draft === undefined) return
+    app.ui.clearDraft(id)
+    setText(draft)
+    queueMicrotask(() => {
+      resize()
+      textarea?.focus()
+    })
+  })
+  const runSlash = (command: SlashCommand) => {
+    setText('')
+    requestAnimationFrame(resize)
+    if (command.kind === 'sessions') return app.ui.openPalette()
+    if (command.kind === 'resume') return app.ui.openPalette(command.query)
+    const id = sessionId()
+    if (id === null) return toasts.info('Open a thread first')
+    if (currentThread()?.running) return toasts.error('Stop the turn first')
+    if (command.kind === 'branch') return void branchThread(app, id, command.title === null ? {} : { title: command.title })
+    window.dispatchEvent(new CustomEvent('hermes-ui:rewind', { detail: { sessionId: id } }))
+  }
+  const slashCommand = () => chips().some(chip => chip.status !== 'rejected') ? null : parseSlash(text())
   const send = async () => {
-    if (sending() || currentThread()?.running || !canSend(text(), chips(), props.mode)) return
+    if (sending()) return
+    const command = slashCommand()
+    if (command !== null) return runSlash(command)
+    if (currentThread()?.running || !canSend(text(), chips(), props.mode)) return
     const sentText = text()
     const sentChips = chips()
     const selected = currentSelection()
@@ -173,7 +201,7 @@ export function Composer(props: { mode: 'existing'; sessionId: string } | { mode
   return <div class="bg-bg px-4 pb-5 pt-1" onPaste={event => { const files = Array.from(event.clipboardData?.files ?? []); if (files.length) { event.preventDefault(); add(files) } }} onDrop={event => { event.preventDefault(); add(Array.from(event.dataTransfer?.files ?? [])) }} onDragOver={event => event.preventDefault()}>
     <div class="relative mx-auto max-w-[768px] rounded-[28px] border border-field-border bg-field px-3 pb-2.5 pt-3 shadow-[0_2px_12px_oklch(0_0_0/0.07)]">
       <Show when={chips().length > 0}><div class="mb-2 flex flex-wrap gap-2 px-1"><For each={chips()}>{chip => <ChipView chip={chip} onRetry={() => { const id = sessionId(); if (id) void upload(chip.id, id) }} onRemove={() => remove(chip.id)} />}</For></div></Show>
-      <textarea ref={textarea} data-composer-input="" data-testid="composer-input" class="block max-h-[40vh] min-h-11 w-full resize-none bg-transparent px-2 text-[16px] leading-relaxed outline-none placeholder:text-fg-subtle" value={text()} placeholder="Message Hermes" onInput={event => { setText(event.currentTarget.value); resize() }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !currentThread()?.running) { event.preventDefault(); void send() } if (event.key === 'Escape' && !event.isComposing && currentThread()?.running) { event.preventDefault(); stop() } }} />
+      <textarea ref={textarea} data-composer-input="" data-testid="composer-input" class="block max-h-[40vh] min-h-11 w-full resize-none bg-transparent px-2 text-[16px] leading-relaxed outline-none placeholder:text-fg-subtle" value={text()} placeholder="Message Hermes" onInput={event => { setText(event.currentTarget.value); resize() }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && (!currentThread()?.running || slashCommand() !== null)) { event.preventDefault(); void send() } if (event.key === 'Escape' && !event.isComposing && currentThread()?.running) { event.preventDefault(); stop() } }} />
       <div class="mt-1 flex items-center gap-1">
         <input ref={input} class="hidden" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={event => { add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = '' }} />
         <button type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Attach images" title="Attach images (you can also paste or drop them)" onClick={() => input?.click()}><Icon name="plus" class="h-5 w-5" /></button>

@@ -61,6 +61,11 @@ function paletteApp(search: App['sessions']['search'], activeId?: string) {
         toggleSidebar: vi.fn(),
         paletteOpen,
         setPaletteOpen,
+        openPalette: vi.fn(),
+        paletteSeed: () => '',
+        draftFor: () => undefined,
+        setDraft: vi.fn(),
+        clearDraft: vi.fn(),
         sidebarCollapsed: () => false,
         collapsedGroups: () => new Set<string>(),
         toggleGroup: vi.fn(),
@@ -332,4 +337,3 @@ describe('Palette', () => {
     expect(document.activeElement).toBe(domScreen.getByDisplayValue('Rename me'))
   })
 })
-

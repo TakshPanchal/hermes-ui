@@ -89,3 +89,17 @@ describe('recorded gateway event streams', () => {
     })
   }
 })
+
+describe('recorded resume snapshot', () => {
+  it('renders the user message, the tool call by name, and the reply', () => {
+    const recorded = JSON.parse(readFileSync(join(process.cwd(), 'tests/fixtures/gateway/resume-snapshot.json'), 'utf8')) as Record<string, unknown>
+    const snapshot = (recorded.result ?? recorded) as Parameters<typeof seedThread>[0]
+    const turns = seedThread(snapshot).turns
+    const user = turns.find(turn => turn.kind === 'user')
+    expect(user?.kind === 'user' && user.text).toContain('rm -rf /tmp/hermes-ui-spike-never-exists')
+    expect(user?.kind === 'user' && user.rowId).toBe(1063)
+    const parts = turns.flatMap(turn => turn.kind === 'assistant' ? turn.parts : [])
+    expect(parts.some(part => part.kind === 'tool' && part.tool.name === 'terminal')).toBe(true)
+    expect(parts.some(part => part.kind === 'text' && part.text.trim() !== '')).toBe(true)
+  })
+})

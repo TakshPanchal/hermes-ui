@@ -69,6 +69,19 @@ describe('createSessionsStore', () => {
     store.dispose()
   })
 
+  it('keeps older pages the user loaded when the list refreshes', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [] })
+    await store.refresh()
+    await store.loadMore()
+    expect(store.rows().some(row => row.session_id === 'fixture-page-6')).toBe(true)
+
+    await store.refresh()
+
+    expect(store.rows().some(row => row.session_id === 'fixture-page-6')).toBe(true)
+    expect(store.hasMore()).toBe(false)
+  })
+
   it('marks stored data hydrated after its first successful refresh', async () => {
     const store = createSessionsStore({ client: fakeClient(), attachedIds: () => [], pollMs: 0 })
 

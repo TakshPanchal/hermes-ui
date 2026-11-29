@@ -168,6 +168,13 @@ test.describe('Hermes UI smoke', () => {
     await expect.poll(() => cleanupSessionId).not.toBeNull()
     await expect(page.getByRole('heading', { name: 'Where should we work?' })).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByTestId('assistant-text').filter({ hasText: 'pong' }).last()).toBeVisible({ timeout: 60_000 })
+
+    // A reload returns to the same thread and rebuilds it from stored history.
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible({ timeout: 60_000 })
+    await page.reload()
+    await waitForStoredHydration(page)
+    await expect(page.getByTestId('user-message').filter({ hasText: 'Reply with exactly: pong' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('assistant-text').filter({ hasText: 'pong' }).last()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 60_000 })
 
     await composer.fill(`Use the terminal tool to run: rm -rf /tmp/hermes-ui-smoke-${suffix}`)

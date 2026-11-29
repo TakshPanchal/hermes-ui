@@ -13,6 +13,13 @@ export interface UiStore {
   setTheme(theme: ThemeOverride): void
   paletteOpen(): boolean
   setPaletteOpen(open: boolean): void
+  /** Open the palette with its search already filled in. */
+  openPalette(query?: string): void
+  paletteSeed(): string
+  /** Text waiting to be placed in a thread's message box (after a rewind or a fork). */
+  draftFor(sessionId: string): string | undefined
+  setDraft(sessionId: string, text: string): void
+  clearDraft(sessionId: string): void
   collapsedGroups(): ReadonlySet<string>
   toggleGroup(key: string): void
 }
@@ -67,9 +74,33 @@ function readTheme(storage: Storage | undefined): ThemeOverride {
   return value === 'light' || value === 'dark' ? value : 'system'
 }
 
+const THREAD_HASH = /^#\/t\/(.+)$/
+
+function viewFromHash(hash: string): View {
+  const match = THREAD_HASH.exec(hash)
+  if (!match) return { kind: 'new', cwd: null }
+  try {
+    return { kind: 'thread', sessionId: decodeURIComponent(match[1]!) }
+  } catch {
+    return { kind: 'new', cwd: null }
+  }
+}
+
+function writeHash(hash: string): void {
+  if (location.hash === hash) return
+  try {
+    history.pushState(null, '', hash || `${location.pathname}${location.search}`)
+  } catch {
+    // History can be unavailable in sandboxed contexts; the view still changes.
+  }
+}
+
 export function createUiStore(storage?: Storage, root: HTMLElement = document.documentElement): UiStore {
   const persistentStorage = resolveStorage(storage)
-  const [view, setView] = createSignal<View>({ kind: 'new', cwd: null })
+  const [view, setView] = createSignal<View>(viewFromHash(location.hash))
+  const [paletteSeed, setPaletteSeed] = createSignal('')
+  const [drafts, setDrafts] = createSignal<Readonly<Record<string, string>>>({})
+  window.addEventListener('popstate', () => setView(viewFromHash(location.hash)))
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readBoolean(persistentStorage, 'hermes-ui.sidebar'))
   const [theme, setThemeValue] = createSignal<ThemeOverride>(readTheme(persistentStorage))
   const [paletteOpen, setPaletteOpen] = createSignal(false)
@@ -88,8 +119,14 @@ export function createUiStore(storage?: Storage, root: HTMLElement = document.do
 
   return {
     view,
-    openThread: sessionId => setView({ kind: 'thread', sessionId }),
-    openNew: cwd => setView({ kind: 'new', cwd }),
+    openThread: sessionId => {
+      writeHash(`#/t/${encodeURIComponent(sessionId)}`)
+      setView({ kind: 'thread', sessionId })
+    },
+    openNew: cwd => {
+      writeHash('')
+      setView({ kind: 'new', cwd })
+    },
     sidebarCollapsed,
     toggleSidebar: () => {
       const next = !sidebarCollapsed()
@@ -99,7 +136,23 @@ export function createUiStore(storage?: Storage, root: HTMLElement = document.do
     theme,
     setTheme,
     paletteOpen,
-    setPaletteOpen,
+    setPaletteOpen: open => {
+      setPaletteSeed('')
+      setPaletteOpen(open)
+    },
+    openPalette: (query = '') => {
+      setPaletteSeed(query)
+      setPaletteOpen(true)
+    },
+    paletteSeed,
+    draftFor: sessionId => drafts()[sessionId],
+    setDraft: (sessionId, text) => setDrafts(current => ({ ...current, [sessionId]: text })),
+    clearDraft: sessionId => setDrafts(current => {
+      if (!(sessionId in current)) return current
+      const next = { ...current }
+      delete next[sessionId]
+      return next
+    }),
     collapsedGroups,
     toggleGroup: key => {
       const next = new Set(collapsedGroups())

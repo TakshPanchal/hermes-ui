@@ -1,22 +1,49 @@
-import { createSignal, For, Index, onCleanup, Show, type JSX } from 'solid-js'
+import { createSignal, For, Index, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { useApp } from '../../app-context'
 import type { AssistantPart, AssistantTurn, Turn, UserTurn } from '../../state/types'
 import { Icon } from '../Icon'
 import { toasts } from '../toasts'
+import { branchThread, rewindThread } from '../thread-actions'
 import { Markdown } from './Markdown'
 import { Reasoning } from './Reasoning'
 import { ToolRow } from './ToolRow'
 
 const ACTION = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted hover:bg-surface hover:text-fg'
 
-export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn | undefined; running: boolean; last: boolean }): JSX.Element {
+export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn | undefined; running: boolean; last: boolean; lastUser?: boolean }): JSX.Element {
   const app = useApp()
   if (props.turn.kind === 'user') {
     const user = () => props.turn as UserTurn
-    return <article class="ml-auto max-w-[70%] rounded-3xl bg-surface px-5 py-2.5 text-[16px] leading-relaxed">
-      <div class="whitespace-pre-wrap break-words">{user().text}</div>
-      <Show when={user().images.length > 0}><div class="mt-2 flex flex-wrap gap-2"><For each={user().images}>{image => <Show when={image.previewUrl} fallback={<span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-fg-muted"><span aria-hidden="true">▣</span>{image.name}</span>}><img class="h-20 w-20 rounded-xl object-cover" src={image.previewUrl} alt={image.name} /></Show>}</For></div></Show>
-    </article>
+    const [confirming, setConfirming] = createSignal(false)
+    const [busy, setBusy] = createSignal(false)
+    const act = (action: () => Promise<void>) => {
+      if (busy()) return
+      setBusy(true)
+      void action().finally(() => { setBusy(false); setConfirming(false) })
+    }
+    const onRewindRequest = (event: Event) => {
+      if (props.lastUser && (event as CustomEvent<{ sessionId: string }>).detail?.sessionId === props.sessionId) setConfirming(true)
+    }
+    onMount(() => window.addEventListener('hermes-ui:rewind', onRewindRequest))
+    onCleanup(() => window.removeEventListener('hermes-ui:rewind', onRewindRequest))
+    return <div data-testid="user-message" class="group/user ml-auto flex max-w-[70%] flex-col items-end">
+      <article class="rounded-3xl bg-surface px-5 py-2.5 text-[16px] leading-relaxed">
+        <div class="whitespace-pre-wrap break-words">{user().text}</div>
+        <Show when={user().images.length > 0}><div class="mt-2 flex flex-wrap gap-2"><For each={user().images}>{image => <Show when={image.previewUrl} fallback={<span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-fg-muted"><span aria-hidden="true">▣</span>{image.name}</span>}><img class="h-20 w-20 rounded-xl object-cover" src={image.previewUrl} alt={image.name} /></Show>}</For></div></Show>
+      </article>
+      <Show when={!props.running}>
+        <Show when={confirming()} fallback={<div class="mt-1 flex gap-0.5 opacity-0 transition-opacity duration-150 group-hover/user:opacity-100 focus-within:opacity-100">
+          <button type="button" class={ACTION} aria-label="Edit and resend" title="Rewind to this message to edit and resend it" onClick={() => setConfirming(true)}><Icon name="pen" /></button>
+          <button type="button" class={ACTION} aria-label="Fork from here" title="Re-ask this message in a new thread; this thread stays as it is" disabled={busy()} onClick={() => act(() => branchThread(app, props.sessionId, { userTurnId: user().id }))}><Icon name="branch" /></button>
+        </div>}>
+          <div role="group" aria-label="Confirm rewind" class="mt-2 flex flex-wrap items-center justify-end gap-2 text-[14px] text-fg-muted">
+            <span>Rewinding removes this message and everything after it.</span>
+            <button type="button" class="rounded-full bg-ink px-3 py-1 text-bg disabled:opacity-40" disabled={busy()} onClick={() => act(() => rewindThread(app, props.sessionId, user().id))}>Rewind</button>
+            <button type="button" class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" disabled={busy()} onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        </Show>
+      </Show>
+    </div>
   }
   const assistant = () => props.turn as AssistantTurn
   const previousUser = () => props.previous?.kind === 'user' ? props.previous : undefined

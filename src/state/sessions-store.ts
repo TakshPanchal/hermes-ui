@@ -44,6 +44,7 @@ export function createSessionsStore(deps: {
   const [loadError, setLoadError] = createSignal(false)
   let previousRunning = new Set<string>()
   let loadingMore = false
+  let pagesLoaded = false
   let feedSeq = 0
   let liveSeq = 0
 
@@ -66,8 +67,14 @@ export function createSessionsStore(deps: {
       ])
       if (seq !== feedSeq) return
       batch(() => {
-        setStored(storedResult.sessions)
-        setCursor(storedResult.next_cursor ?? null)
+        if (pagesLoaded) {
+          // Older pages the user scrolled in stay; only the newest page is replaced.
+          const fresh = new Set(storedResult.sessions.map(row => row.session_id))
+          setStored(current => [...storedResult.sessions, ...current.filter(row => !fresh.has(row.session_id))])
+        } else {
+          setStored(storedResult.sessions)
+          setCursor(storedResult.next_cursor ?? null)
+        }
         setHydrated(true)
         setLoadError(false)
         if (liveRequestSeq === liveSeq) updateLive(liveResult.sessions)
@@ -90,6 +97,7 @@ export function createSessionsStore(deps: {
         return [...current, ...result.sessions.filter(row => !known.has(row.session_id))]
       })
       setCursor(result.next_cursor ?? null)
+      pagesLoaded = true
     } finally {
       loadingMore = false
     }

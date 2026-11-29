@@ -25,6 +25,10 @@ export interface UserTurn {
   text: string
   images: AttachedImage[]
   submissionId: string | null
+  /** Stored row id of this message; absent until the thread is resumed after the turn. */
+  rowId?: number | null
+  /** Stored row id of the message just before this one: where a fork that re-asks this message ends. */
+  forkRowId?: number | null
 }
 export interface AssistantTurn {
   kind: 'assistant'

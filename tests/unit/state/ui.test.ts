@@ -1,7 +1,35 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createUiStore } from '../../../src/state/ui'
 
 describe('UI state', () => {
+  beforeEach(() => history.replaceState(null, '', '/'))
+
+  it('keeps the open thread in the address so a reload returns to it', () => {
+    const first = createUiStore()
+    expect(first.view()).toEqual({ kind: 'new', cwd: null })
+    first.openThread('local/abc 1')
+    expect(location.hash).toBe('#/t/local%2Fabc%201')
+    expect(createUiStore().view()).toEqual({ kind: 'thread', sessionId: 'local/abc 1' })
+
+    first.openNew('/work')
+    expect(location.hash).toBe('')
+    expect(createUiStore().view()).toEqual({ kind: 'new', cwd: null })
+  })
+
+  it('seeds the palette search only when asked and hands a draft over once', () => {
+    const store = createUiStore()
+    store.openPalette('nfc')
+    expect([store.paletteOpen(), store.paletteSeed()]).toEqual([true, 'nfc'])
+    store.setPaletteOpen(false)
+    store.setPaletteOpen(true)
+    expect(store.paletteSeed()).toBe('')
+
+    store.setDraft('s1', 'again')
+    expect(store.draftFor('s1')).toBe('again')
+    store.clearDraft('s1')
+    expect(store.draftFor('s1')).toBeUndefined()
+  })
+
   it('persists preferences and applies a theme override', () => {
     const values = new Map<string, string>()
     const storage = {

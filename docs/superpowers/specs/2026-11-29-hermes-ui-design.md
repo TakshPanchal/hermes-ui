@@ -11,6 +11,7 @@ Target backend: the **Hermes gateway** of Hermes Agent v0.23.5 — the same long
 - Chat with Hermes: threads, streaming markdown and code, reasoning, a per-thread model and reasoning level.
 - Render tool calls and answer approval and clarify prompts inline.
 - Browse, search, resume, rename, and delete existing Hermes sessions, grouped by project (cwd).
+- Branch a thread, fork from any message, and rewind to a message to edit and resend it (Hermes' `/branch` and `/rewind`).
 - Attach images.
 - A ⌘K command palette.
 - Attention system: the user always knows which thread needs them.
@@ -22,7 +23,8 @@ Target backend: the **Hermes gateway** of Hermes Agent v0.23.5 — the same long
 - Remote or public deployment. The app is loopback-only.
 - Non-image attachments. The canonical `attachments` field admits only PNG, JPEG, GIF and WebP.
 - Profiles. The app talks to the profile it was launched in; no `profile` parameter is sent.
-- Slash commands in the composer, steering or queueing a message while a turn runs, branching, rewind, compress.
+- A general slash-command system. Only `/branch` (`/fork`), `/rewind`, `/sessions` and `/resume` are run by the client; anything else typed with a slash is sent to Hermes as text.
+- Steering or queueing a message while a turn runs, compress, reset.
 - Prompts for threads driven solely from other surfaces (CLI, desktop). Those threads show a working indicator but not approval text (see Constraints).
 - Server→client requests other than clarify: `sudo`, `secret`, `vault.*`, `preview.*`, `theme.*`, `tour`, and the rest are never answered by this client (see "Server requests").
 - Multi-tab coordination. Two tabs work independently; notifications may fire twice.
@@ -89,18 +91,18 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
 - `sessions.ts`: two feeds, merged by `session_id`.
   - **Stored:** `session.list {scope: "stored", limit: 200, picker: true, cursor?}`. `picker: true` adds `cwd`, `workspace`, `preview`, `last_reply`, `git_branch`, `last_active_at`, `pinned`. The first page loads at start; further pages load when the user scrolls to the end of the sidebar.
   - **Live:** `session.list {scope: "live", limit: 200}`, whose rows carry `running` for every session the gateway hosts, whichever surface drives it.
-  - Both refetch on the `sessions.changed` event and on reconnect. The live feed also polls every 5s while the tab is visible, because a turn starting elsewhere is not guaranteed to move the stored database.
+  - Both refetch on the `sessions.changed` event and on reconnect. There is no polling: the spike confirmed `sessions.changed` fires when a turn starts on another connection. A refetch replaces the newest page and keeps older pages the user already scrolled in.
   - Grouped by `cwd`; sessions without one go under "No project". Groups are ordered by their newest `last_active_at`.
   - Search (palette and sidebar field) is server-side: `session.list {scope: "stored", query, picker: true, limit: 50}`, debounced 150ms. Local fuzzy matching ranks the rows already loaded while the request is in flight.
 - `threads.ts`: one store per attached session:
   `{ sessionId, storedId, subscriptionId, revision, executionGeneration, replayEpoch, lastSequence, info, turns[], status, prompts[], unread }`.
-  - Seeded from the `CanonicalSnapshot` that `session.resume` or `session.create` returns: `messages` become turns, `prompts` become pending prompt cards, `running` sets the status.
+  - Seeded from the `CanonicalSnapshot` that `session.resume` or `session.create` returns: `display_messages` become turns, `prompts` become pending prompt cards, `running` sets the status. `messages` holds raw stored rows (`content`, `tool_name`, `tool_calls`), which are not display-ready; `display_projection: true` adds `display_messages` (`text`, `name`, `context`, `args`), the gateway's own projection. Rows with `display_kind` `hidden` or `internal_notification` are skipped, and consecutive assistant and tool rows form one turn. Each user turn keeps its `row_id`, and the `row_id` of the stored row before it, for rewind and fork.
   - `status`: `idle | working | needs-you | error`. `needs-you` means `prompts` is non-empty.
   - `turns` are built by a pure reducer, `reduce(turns, event) → turns`. It handles `message.start/delta/complete`, `reasoning.delta/available` (and legacy `thinking.delta`), and `tool.start/generating/progress/complete`. The keys it joins on are taken from recorded fixtures, not assumed.
   - `prompts` are added by `approval.request` / `clarify.request`. They are removed by the matching `.settled` event, whoever answered, or by `approval.cancelled`, which carries `request_ids`. That event arrives when an interrupt or teardown drops pending approvals; the agent treats it as a deny, not as the user refusing.
-  - Every event updates `lastSequence` from its `seq` and `executionGeneration` when present. Deltas are appended to a buffer and flushed into the store once per `requestAnimationFrame`. A `session.replay_gap` event, which the gateway emits on fanout overflow, triggers a full re-resume.
+  - Every event updates `lastSequence` from its `seq` and `executionGeneration` when present. Deltas are appended to a buffer and flushed into the store once per `requestAnimationFrame`, or after 250ms when no frame arrives: a hidden tab gets no frames, and a background thread must still reach `needs-you` or finish to raise its notification. A `session.replay_gap` event, which the gateway emits on fanout overflow, triggers a full re-resume.
 - **Attached set:** the active thread, any thread with a turn submitted from this tab (until the turn completes and the thread is read), and any thread with a pending prompt. Leaving the set sends `session.detach {session_id, subscription_id}`. Other sessions are list-only.
-- `attention.ts`: derived from threads. It counts threads with `needs-you` plus unread completions, updates `document.title` (`(2) Hermes`) and the favicon dot, and fires `Notification` when `document.hidden` and a thread enters `needs-you` or finishes. Notification permission is requested on the first such event, not at load.
+- `attention.ts`: derived from threads. It counts threads with `needs-you` plus unread completions, updates `document.title` (`(2) Hermes`) and the favicon dot, and fires `Notification` when `document.hidden` and a thread enters `needs-you` or finishes. Notification permission is requested on the user's first click or key press, because browsers only show the prompt in response to a user gesture.
 - `models.ts`: `model.options {}` → `{providers, model, provider}`, cached for the page; the selection is per thread.
 
 ### Protocol usage
@@ -114,7 +116,7 @@ All calls are canonical (`CanonicalRpcMethods`). Field names below were checked 
 | List live † | `session.list {scope: "live", limit}` |
 | Models † | `model.options {}` |
 | New thread | `session.create {source: "gui", cwd, model, provider, reasoning, request_id, client}` → snapshot |
-| Open | `session.resume {session_id}` → snapshot |
+| Open † | `session.resume {session_id, display_projection: true}` → snapshot with `display_messages` |
 | Leave | `session.detach {session_id, subscription_id}` |
 | Send | `prompt.submit {session_id, text, submission_id, attachments?: [{path, mime}], model_override?: {model, provider, reasoning}}` → admission status |
 | Stop | `session.interrupt {session_id, execution_generation}` |
@@ -124,6 +126,8 @@ All calls are canonical (`CanonicalRpcMethods`). Field names below were checked 
 | Delete | `session.mutate {…, operation: "delete", expected_generation, payload: {}}` |
 | Model | `session.mutate {…, operation: "model", expected_generation, payload: {model, provider?, confirm?}}` |
 | Reasoning | `session.mutate {…, operation: "reasoning", expected_generation, payload: {effort}}`; `effort: null` resets to the profile default |
+| Branch † | `session.mutate {…, operation: "branch", expected_generation, payload: {title?, through_message_id?}}` → `{branched_session_id, copied_messages}`; `through_message_id` is the last stored row to copy |
+| Rewind † | `session.mutate {…, operation: "rewind", expected_generation, payload: {target_message_id}}` → `{rewound_count, target_message}`; removes the user row and everything after it |
 | Replay | `session.events.since {session_id, last_sequence, replay_epoch}` |
 | Attach image | `image.attach_bytes {session_id, content_base64, filename}` |
 
@@ -145,7 +149,7 @@ On reconnect, the new connection holds no subscriptions, and `prompt.submit` and
 
 The thread store ignores any event whose `seq` is ≤ `lastSequence`, so frames delivered both by the replay and by the resumed subscription are applied once.
 
-The same rule covers a page reload: there is no client-side persistence of transcripts, so every open is a `session.resume`, and pending prompts come back in the snapshot's `prompts`.
+The same rule covers a page reload: there is no client-side persistence of transcripts, so every open is a `session.resume`, and pending prompts come back in the snapshot's `prompts`. The open thread is kept in the address (`#/t/<session_id>`), so a reload returns to it.
 
 ### Server requests
 
@@ -164,6 +168,7 @@ Approvals and single-question clarifies do not use that channel on the canonical
   - Thread row, line 2: live status text when attached (`needs approval · rm -rf dist`, `running shell…`, `thinking…`); `working…` when unattached but `running` in the live feed; otherwise `model · relative time`.
   - Status glyphs: needs-you = filled ring plus a full-contrast row outline and a single 600ms pulse; working = spinner (attached or not); finished-unread = dot; idle = none; error = red dot. A row that goes from `running` to not running in the live feed while unattached also gets the finished-unread dot. Opening the thread clears the dot. Only attached threads fire a `Notification`, because unattached ones are usually being watched in another surface.
   - Rename: double-click or F2 edits the title inline; Enter saves, Esc cancels.
+  - Branch: from the row menu or the palette. Copies the whole thread into a new one and opens it. Disabled while the thread is running.
   - Delete: from the row menu or the palette. The row hides immediately and an undo toast shows for 5s; the mutation is sent when the toast expires. If the tab closes during that window, the pending delete is dropped and the session survives, which is the safe failure. While the thread is running, Delete is disabled with the hint "Stop the turn first", because the gateway refuses to delete a running session.
 - **Thread view.**
   - Header: title, cwd, and model in muted text.
@@ -174,6 +179,7 @@ Approvals and single-question clarifies do not use that channel on the canonical
   - Tool calls: compact monospace rows (`status  name  target  duration`) where consecutive calls stack tightly. Clicking a row expands its args (JSON, pretty-printed) and output (capped at 400 lines, with "show all").
   - Approval card: inline at the end of the transcript, full-contrast border, showing the command and description. It offers exactly the prompt's `choices`, bound to single keys **O** (once), **S** (session), **A** (always), and **D** (deny) where present, or by clicking; there is no Enter default. When the card appears, it takes focus if the composer is empty. The keys work only while focus is inside the card, so typing in the composer can never answer an approval. The card disappears on `approval.settled`, including when another surface answered.
   - Clarify card: same placement and focus rules. It shows the question and its choices as buttons (number keys 1–9), plus a free-text field when the prompt allows it.
+  - User message actions (shown on hover, hidden while a turn runs): **Edit and resend** rewinds to that message after an inline confirm ("Rewinding removes this message and everything after it") and puts its text in the composer. **Fork from here** copies everything before the message into a new thread, opens it, and puts the message in its composer; the original thread is unchanged.
   - Turn errors: inline under the turn, in red text, with Retry when `recoverable`.
 - **Composer:** floating at the bottom and auto-growing up to 40vh.
   - Keys: Enter sends; Shift+Enter inserts a newline; Esc while a turn is running sends `session.interrupt`.
@@ -183,7 +189,8 @@ Approvals and single-question clarifies do not use that channel on the canonical
 - **New thread (⌘N):** opens the empty thread view with cwd preset to the current project. The empty state lists recent projects (from the session list cwds) plus a path input. The session is created on the first send.
 - **⌘K palette.**
   - Search over thread titles and previews (server-side, see `sessions.ts`).
-  - Actions: New thread, Switch model, Rename, Delete, Toggle theme override (system/light/dark), Jump to project, Collapse sidebar.
+  - Actions: New thread, Switch model, Rename, Branch thread, Delete, Toggle theme override (system/light/dark), Jump to project, Collapse sidebar.
+- **Typed commands** (composer, run by the client): `/branch [title]` or `/fork [title]` copies the thread into a new one; `/rewind` asks to rewind to the last message; `/sessions` opens the palette; `/resume [query]` opens it with the search filled in.
 - **Global keys:** ⌘K, ⌘N, ⌘B, ⌘1–9, ⌘⇧[ / ⌘⇧] (previous/next thread), Esc (stop / close palette).
 
 ### Full-page states
@@ -283,9 +290,9 @@ Probed on 2026-11-29 against the local gateway (`a428f5344f7`), read-only:
 - `model.options {}` returns `{providers, model, provider}`.
 - On this listener `POST /api/chat/file-upload` and `POST /api/webapp/socket-ticket` return 404.
 
-## Open questions (resolve in a spike before building UI)
+## Open questions (resolved)
 
-Each needs one throwaway session on the live gateway; none was exercised by the read-only probe.
+All seven were answered by the spike; the evidence is in `docs/superpowers/spike-findings.md`. Branch, rewind and `display_projection` were exercised live afterwards with a throwaway session. The original questions are kept for reference.
 
 1. **Event payload keys.** Record a turn with text, reasoning, two tools and an approval; confirm what the reducer joins on and that `approval.request` / `.settled` carry the fields assumed here.
 2. **Clarify delivery.** Confirm that a clarify from the agent reaches a non-advertising client as a `clarify.request` event. If it arrives only as a server request, advertise `server_requests: true`, implement `clarify`, and decline every other kind explicitly.

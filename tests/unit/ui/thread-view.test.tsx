@@ -94,13 +94,15 @@ describe('ThreadView', () => {
     expect(pending.leave).toHaveBeenCalledTimes(2)
   })
 
-  it('reports a failed resume without an unhandled rejection', async () => {
+  it('reports a failed resume and falls back to a new thread when there is nothing to show', async () => {
     const error = vi.spyOn(toasts, 'error').mockImplementation(() => undefined)
-    const app = { threads: { get: () => undefined, open: () => Promise.reject(new Error('resume failed')), leave: vi.fn(), markRead: vi.fn() }, sessions: { row: () => undefined } } as unknown as App
+    const openNew = vi.fn()
+    const app = { threads: { get: () => undefined, open: () => Promise.reject(new Error('resume failed')), leave: vi.fn(), markRead: vi.fn() }, sessions: { row: () => undefined }, ui: { openNew } } as unknown as App
     render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
 
     await Promise.resolve()
     expect(error).toHaveBeenCalledWith('resume failed')
+    expect(openNew).toHaveBeenCalledWith(null)
   })
 
   it('logs a failed detach during cleanup without surfacing an unhandled rejection', async () => {

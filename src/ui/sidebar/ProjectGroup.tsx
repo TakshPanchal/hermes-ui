@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import { IS_MAC } from '../../lib/keys'
 import { displayPath, type ProjectGroup as Group } from '../../state/sessions'
 import { toasts } from '../toasts'
+import { branchThread } from '../thread-actions'
 import { rowModel } from './row-model'
 import { ThreadRow } from './ThreadRow'
 
@@ -42,6 +43,7 @@ export function ProjectGroup(props: { group: Group; order: string[]; now: number
             onRename={title => {
               void app.threads.rename(row.session_id, title).catch((error: unknown) => toasts.error(error instanceof Error ? error.message : 'Could not rename thread'))
             }}
+            onBranch={() => void branchThread(app, row.session_id)}
             onDelete={() => props.onDelete(row.session_id)}
           />
         }}</For>
