@@ -53,11 +53,20 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
   - Reads the hello line: `{type:"hello", protocol, endpoint:{api_origin, capabilities, runtime_protocol, instance_id, …}}`.
   - Refuses to proceed unless `protocol === 1`, `runtime_protocol === 1`, and `capabilities` includes `session-authority-v1` and `event-replay-v1`. Otherwise the health state is `incompatible`.
   - `mint()`: writes `{"id": n, "purpose": "interactive"}` and resolves the matching reply line (`{ok, ticket, expires_in: 30}`). Requests are serialized; replies are matched by `id`.
-  - If the child exits, emits `{type:"error"}`, or a mint returns `ticket_unavailable`, the child is respawned (the gateway may have restarted on a new port) with backoff 0.5s → 5s. A fresh hello replaces the endpoint.
+  - If the child exits, emits `{type:"error"}`, or a mint returns `ticket_unavailable`, the server runs `ensure()` (see `gateway.ts`) and then respawns the child (the gateway may have restarted on a new port), with backoff 0.5s → 5s. A fresh hello replaces the endpoint. `--serve` never starts a gateway itself. When none is running it exits with the same code `hermes gateway ensure` would return.
   - Tickets are never logged and never sent to the browser.
+- `gateway.ts`: starts the gateway when none is running. `ensure()` runs `hermes gateway ensure --json --timeout 60`, which starts a local runtime without installing or replacing a service and prints a credential-free result: `{state, reason_code, detail, endpoint}`. Only one `ensure` runs at a time, and concurrent callers share its result. It runs at server start and whenever the ticket child loses the gateway. Exit codes map to health states:
+  - 0 (ready): respawn the ticket child.
+  - 2 (invalid invocation): `failed`, no retry, because it means a bug in this app.
+  - 3 (incompatible): `incompatible`.
+  - 6 (draining or update-paused): `starting` with detail "Hermes is updating", retried.
+  - 4, 5 and 7 (profile mismatch, deadline, conflicting supervisor): `failed` with `reason_code` and `detail`, retried.
+  - Spawn `ENOENT`: `no-cli`.
+  - Retries back off 2s → 30s.
+  - The gateway is shared with the TUI, CLI and Desktop, so Hermes UI **never stops it**: not on exit, and not on errors.
 - `guard.ts`: one allowlist covers HTTP requests and WebSocket upgrades. The allowed ports are `HERMES_UI_PORT` plus, only when `HERMES_UI_DEV_ORIGIN` is set, the dev origin's port. Allowed hosts are `127.0.0.1:<p>` and `localhost:<p>` for each allowed port; allowed origins are `http://` plus each allowed host. A request is rejected with 403 when its `Host` isn't allowed (blocks DNS rebinding) or its `Origin` is present and not allowed (blocks cross-site requests from other tabs). WebSocket upgrades must carry an allowed `Origin`, because browsers always send one on upgrades.
 - `ws.ts`: on a browser upgrade to `/api/ws`, mints a ticket and opens `ws://<api_origin>/api/ws` with subprotocols `["hermes-gateway-v1", "hermes-gateway-ticket.<ticket>"]`. No browser header is forwarded upstream, and no `Origin` is sent. Frames are piped both ways without inspection. Closing either side closes the other with the same code. If minting fails, the browser socket closes with 1013.
-- `index.ts`: binds `127.0.0.1` only. Port comes from `HERMES_UI_PORT` (default 5180). `GET /api/health` returns `{state: "ready" | "no-gateway" | "no-cli" | "incompatible", detail?}` from `tickets.ts` and carries no credential.
+- `index.ts`: binds `127.0.0.1` only. Port comes from `HERMES_UI_PORT` (default 5180). `GET /api/health` returns `{state: "starting" | "ready" | "no-cli" | "incompatible" | "failed", detail?}` from `gateway.ts` and `tickets.ts`, and carries no credential.
 - **Dev mode:** Vite serves the SPA on `127.0.0.1:5173` (`strictPort: true`) and proxies `/api` (with `ws: true`, `changeOrigin: false`) to the Bun server, so only one proxy implementation exists. Through Vite's proxy the browser's `Origin` and `Host` stay `:5173`, so `bun dev` starts Bun with `HERMES_UI_DEV_ORIGIN=http://127.0.0.1:5173` to add that port to the guard's allowlist. `bun start` never sets it, so the production server accepts only its own origin. If `HERMES_UI_DEV_ORIGIN` is set but isn't a loopback `http://` origin, startup fails instead of silently widening the allowlist.
 
 ### `src/gateway/`
@@ -88,7 +97,7 @@ There is no HTTP proxy. Everything the client needs, including image upload, tra
   - Seeded from the `CanonicalSnapshot` that `session.resume` or `session.create` returns: `messages` become turns, `prompts` become pending prompt cards, `running` sets the status.
   - `status`: `idle | working | needs-you | error`. `needs-you` means `prompts` is non-empty.
   - `turns` are built by a pure reducer, `reduce(turns, event) → turns`. It handles `message.start/delta/complete`, `reasoning.delta/available` (and legacy `thinking.delta`), and `tool.start/generating/progress/complete`. The keys it joins on are taken from recorded fixtures, not assumed.
-  - `prompts` are added by `approval.request` / `clarify.request` and removed by the matching `.settled` event, whoever answered.
+  - `prompts` are added by `approval.request` / `clarify.request`. They are removed by the matching `.settled` event, whoever answered, or by `approval.cancelled`, which carries `request_ids`. That event arrives when an interrupt or teardown drops pending approvals; the agent treats it as a deny, not as the user refusing.
   - Every event updates `lastSequence` from its `seq` and `executionGeneration` when present. Deltas are appended to a buffer and flushed into the store once per `requestAnimationFrame`.
 - **Attached set:** the active thread, any thread with a turn submitted from this tab (until the turn completes and the thread is read), and any thread with a pending prompt. Leaving the set sends `session.detach {session_id, subscription_id}`. Other sessions are list-only.
 - `attention.ts`: derived from threads. It counts threads with `needs-you` plus unread completions, updates `document.title` (`(2) Hermes`) and the favicon dot, and fires `Notification` when `document.hidden` and a thread enters `needs-you` or finishes. Notification permission is requested on the first such event, not at load.
@@ -111,10 +120,10 @@ All calls are canonical (`CanonicalRpcMethods`). Field names below were checked 
 | Stop | `session.interrupt {session_id, execution_generation}` |
 | Approve | `approval.respond {session_id, execution_generation, prompt_id, choice}` with `choice` from the prompt's own `choices` |
 | Clarify | `clarify.respond {session_id, execution_generation, prompt_id, answer}` |
-| Rename | `session.mutate {session_id, request_id, expected_revision, operation: "rename", payload}` |
-| Delete | `session.mutate {…, operation: "delete", payload}` |
-| Model | `session.mutate {…, operation: "model", expected_generation, payload}` |
-| Reasoning | `session.mutate {…, operation: "reasoning", expected_generation, payload}` |
+| Rename | `session.mutate {session_id, request_id, expected_revision, operation: "rename", payload: {title}}` |
+| Delete | `session.mutate {…, operation: "delete", expected_generation, payload: {}}` |
+| Model | `session.mutate {…, operation: "model", expected_generation, payload: {model, provider?, confirm?}}` |
+| Reasoning | `session.mutate {…, operation: "reasoning", expected_generation, payload: {effort}}`; `effort: null` resets to the profile default |
 | Replay | `session.events.since {session_id, last_sequence, replay_epoch}` |
 | Attach image | `image.attach_bytes {session_id, content_base64, filename}` |
 
@@ -122,7 +131,8 @@ Notes:
 
 - `source` is an enum (`cli | tui | gui | acp | tool | oneshot`). The app identifies itself through `client.name`, not `source`.
 - `session.list` accepts `limit` 1–200 only; larger values are refused.
-- `mutate` payload shapes come from `gateway/session_mutations.py` (`parse_mutation`) during implementation. `model` and `reasoning` are refused without `expected_generation`.
+- `mutate` payloads are checked against `persistence/authority/runtime.py` (`parse_mutation`, `_GENERATION_REQUIRED`) and `gateway/session_mutation_model.py`. `delete` and `model` are refused without `expected_generation`, so the client also sends it with `reasoning`, but not with `rename`. That way a turn finishing in between can't make a rename fail. `delete` needs an idle session.
+- **Model guard:** a `model` mutation can come back as `{status: "confirmation_required", confirm, target_model, target_provider, confirm_message, warnings}`, triggered by the cost, data-policy and large-context guards. Nothing has changed at that point. The client shows the message and resends the same mutation with `payload.confirm = confirm` only if the user confirms. A stale token just produces a fresh refusal, which the client shows the same way.
 - Reasoning levels are `none, minimal, low, medium, high, xhigh, max, ultra` (`apps/shared/src/reasoning-effort.ts`). The picker lists the levels the selected model reports and falls back to this set.
 
 ### Replay
@@ -151,7 +161,7 @@ Approvals and single-question clarifies do not use that channel on the canonical
   - Thread row, line 2: live status text when attached (`needs approval · rm -rf dist`, `running shell…`, `thinking…`); `working…` when unattached but `running` in the live feed; otherwise `model · relative time`.
   - Status glyphs: needs-you = filled ring plus a full-contrast row outline and a single 600ms pulse; working = spinner (attached or not); finished-unread = dot; idle = none; error = red dot. A row that goes from `running` to not running in the live feed while unattached also gets the finished-unread dot. Opening the thread clears the dot. Only attached threads fire a `Notification`, because unattached ones are usually being watched in another surface.
   - Rename: double-click or F2 edits the title inline; Enter saves, Esc cancels.
-  - Delete: from the row menu or the palette. The row hides immediately and an undo toast shows for 5s; the mutation is sent when the toast expires. If the tab closes during that window, the pending delete is dropped and the session survives, which is the safe failure.
+  - Delete: from the row menu or the palette. The row hides immediately and an undo toast shows for 5s; the mutation is sent when the toast expires. If the tab closes during that window, the pending delete is dropped and the session survives, which is the safe failure. While the thread is running, Delete is disabled with the hint "Stop the turn first", because the gateway refuses to delete a running session.
 - **Thread view.**
   - Header: title, cwd, and model in muted text.
   - Transcript: a centered column with max width 72ch and generous vertical rhythm between turns.
@@ -165,7 +175,7 @@ Approvals and single-question clarifies do not use that channel on the canonical
 - **Composer:** floating at the bottom and auto-growing up to 40vh.
   - Keys: Enter sends; Shift+Enter inserts a newline; Esc while a turn is running sends `session.interrupt`.
   - Attachments: images only (PNG, JPEG, GIF, WebP), at most 10 per message. Paste, drop, or the 📎 button adds a chip (thumbnail, name, size, failed+retry). Other file types are rejected at the chip with a one-line reason. In an existing thread the image uploads immediately, and Send is disabled while an upload is pending or failed. In a new thread no session exists yet, so chips hold the bytes locally and Send runs `session.create`, then `image.attach_bytes` per chip, then `prompt.submit`. If an upload fails in that sequence, the created session is kept, the chip shows failed, and the text stays in the composer. The next Send reuses the session.
-  - Footer: model picker (Kobalte combobox over `model.options`), reasoning level, and Send, which becomes Stop while running.
+  - Footer: model picker (Kobalte combobox over `model.options`), reasoning level, and Send, which becomes Stop while running. When a model switch returns `confirmation_required`, the picker shows the gateway's `confirm_message` inline underneath it with **Switch anyway** and **Keep current**. There is no modal, and nothing changes until the user confirms.
   - While the connection is reconnecting, sends are queued and the chip says "will send when reconnected". The queued send keeps its `submission_id`, so a retry after a lost acknowledgement is not admitted twice.
 - **New thread (⌘N):** opens the empty thread view with cwd preset to the current project. The empty state lists recent projects (from the session list cwds) plus a path input. The session is created on the first send.
 - **⌘K palette.**
@@ -177,7 +187,8 @@ Approvals and single-question clarifies do not use that channel on the canonical
 
 Driven by `GET /api/health`, polled every 2s while not `ready`.
 
-- **`no-gateway`:** "No Hermes gateway is running." with the start command (see Open questions). Recovers automatically.
+- **`starting`:** "Starting Hermes…", plus the detail when there is one (for example "Hermes is updating"). Recovers automatically.
+- **`failed`:** "Hermes couldn't start: <detail>", plus a line saying `hermes gateway ensure` shows the same result in a terminal. Retries automatically on the backoff above.
 - **`no-cli`:** "Can't find the `hermes` command. Set `HERMES_BIN` and restart Hermes UI."
 - **`incompatible`:** "This Hermes version speaks a different gateway protocol." with the versions found and expected.
 
@@ -200,7 +211,7 @@ Scene: a developer on a MacBook, alternating all day and into the night between 
 
 | Failure | Behavior |
 |---|---|
-| Gateway not running or stopped | Ticket child reports an error; `/api/health` turns `no-gateway`; the browser socket closes with 1013; the client shows the full-page state and recovers when health is `ready` |
+| Gateway not running or stopped | Ticket child exits; `gateway.ts` runs `ensure` and `/api/health` reads `starting`; the browser socket closes with 1013; the client shows the full-page state and reconnects when health is `ready` |
 | Gateway restarted (new port, new epoch) | Ticket child is respawned and reads a new endpoint; the client reconnects, sees a changed `replay_epoch`, and re-resumes every attached session |
 | WS drop mid-turn | Reconnect with backoff, then replay; a thin top bar shows "Reconnecting…" |
 | Replay impossible (`snapshot_required` / `truncated`) | Re-resume the session and rebuild the transcript from the snapshot |
@@ -223,6 +234,7 @@ Scene: a developer on a MacBook, alternating all day and into the night between 
     - Dev port: accepted when `HERMES_UI_DEV_ORIGIN` is set, rejected when it is unset.
     - A non-loopback `HERMES_UI_DEV_ORIGIN` fails startup.
   - `tickets.ts`: hello parsing, capability gate, id matching, respawn on exit and on `ticket_unavailable`, using a fake child process.
+  - `gateway.ts`: exit-code → health mapping (0, 2, 3, 4, 5, 6, 7, ENOENT), single-flight under concurrent callers, retry backoff, and never invoking `stop`. Uses a fake `HERMES_BIN` script.
   - `attention.ts`: counts and title text.
 - **Dev-proxy integration (Vitest, no Hermes):** starts a fake gateway (a WS echo that checks the ticket subprotocol and that no `Origin` or browser header arrived), a fake ticket child (a script that prints a hello pointing at the fake gateway and answers mint requests), the Bun server with the dev origin set, and a Vite dev server via `createServer()` with the real `vite.config.ts` proxy. Through `:5173` it fetches `/api/health` with `Origin: http://127.0.0.1:5173` and opens a WebSocket (`ws` package, same Origin), and checks that health is `ready` and the socket round-trips through a freshly minted ticket. It repeats both with `Origin: http://evil.test`, which must get a 403 and a refused upgrade.
 - **Smoke (Playwright, live):** against the running gateway with a cheap model, covering new thread → streamed reply → a shell tool call that triggers approval → answer O → rename → delete with undo expiry. Skipped automatically when `/api/health` is not `ready`. It creates a real session in the launch profile and deletes it at the end.
@@ -231,7 +243,7 @@ Scene: a developer on a MacBook, alternating all day and into the night between 
 
 ```
 hermes-ui/
-  server/            Bun server (index.ts, tickets.ts, guard.ts, ws.ts)
+  server/            Bun server (index.ts, gateway.ts, tickets.ts, guard.ts, ws.ts)
   src/
     gateway/         contract.ts (vendored), control-events.ts, client.ts, images.ts
     state/           connection, sessions, threads (+ reducer), attention, models
@@ -276,6 +288,6 @@ Each needs one throwaway session on the live gateway; none was exercised by the 
 2. **Clarify delivery.** Confirm that a clarify from the agent reaches a non-advertising client as a `clarify.request` event. If it arrives only as a server request, advertise `server_requests: true`, implement `clarify`, and decline every other kind explicitly.
 3. **`image.attach_bytes`.** Confirm the canonical parameter set, the size cap, and that the returned `path` is accepted by `prompt.submit.attachments` (it must sit in the gateway's image cache directory).
 4. **`picker: true` row fields.** Confirm `cwd`, `preview` and `last_active_at` are populated for stored rows, since grouping depends on `cwd`.
-5. **Mutate payloads.** Confirm the payload for `rename`, `delete`, `model` and `reasoning`, and that `omit_messages` is accepted by canonical `session.resume`.
-6. **Start command.** Decide what the `no-gateway` screen tells the user to run (`hermes gateway attach --start` starts one but also prints a ticket to the terminal), or whether the server should start the gateway itself.
+5. **Mutate payloads.** Resolved from source (see "Protocol usage" notes); the spike only runs one rename and one delete to confirm.
+6. **Self-start.** Hermes UI starts the gateway itself with `hermes gateway ensure` (decided). The spike confirms two things: a gateway started this way keeps running after the Bun server exits, and the ticket child's exit code when no gateway is running matches `ensure`'s codes.
 7. **Live-feed freshness.** Check whether `sessions.changed` fires when a turn starts on another surface; if it does, drop the 5s poll.
