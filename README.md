@@ -2,6 +2,16 @@
 
 A loopback-only, keyboard-first web client for the local Hermes gateway.
 
+Browse agent profiles and conversations, send messages and images, and follow tool calls and approval prompts from a local browser. Hermes UI supports keyboard navigation and light and dark themes.
+
+## Screenshots
+
+The examples below use a fictional conversation and a simulated gateway.
+
+| Dark | Light |
+| --- | --- |
+| ![Hermes UI in dark mode, showing a fictional gardening conversation](docs/screenshots/hermes-dark.png) | ![Hermes UI in light mode, showing a fictional gardening conversation](docs/screenshots/hermes-light.png) |
+
 ## Requirements
 
 - Bun 1.4 or newer
