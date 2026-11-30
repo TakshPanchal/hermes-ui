@@ -217,7 +217,7 @@ export function SectionView(props: { section: Section; profile: string | null })
   })
 
   return <div class="flex min-h-0 flex-1 flex-col">
-    <header class="flex min-w-0 items-center gap-3 px-5 py-3 group-data-[sidebar=collapsed]/main:pl-14">
+    <header class="flex min-w-0 items-center gap-3 px-5 py-3 max-md:group-data-[sidebar=collapsed]/main:pl-14">
       <h1 class="shrink-0 text-[15px] font-semibold text-fg">{TITLES[props.section]}</h1>
       <Show when={props.section === 'skills' || props.section === 'cron'}><ProfileSwitcher section={props.section as 'skills' | 'cron'} profile={profile()} /></Show>
     </header>

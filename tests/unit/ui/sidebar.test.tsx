@@ -89,6 +89,18 @@ describe('Sidebar', () => {
     expect(document.activeElement).toBe(screen.getByDisplayValue('Original'))
   })
 
+  it('keeps a face per agent in the collapsed rail, marks the one waiting on you and opens its waiting thread', () => {
+    const fixture = sidebarApp({ sidebarCollapsed: true, waiting: true })
+    const result = mount(fixture.app)
+    const agents = [...result.getByRole('list', { name: 'Agents' }).querySelectorAll('button')].map(button => button.getAttribute('aria-label'))
+
+    expect(agents).toEqual(['Engineering, needs you · 10m', 'Hermes'])
+    fireEvent.click(result.getByRole('button', { name: 'Engineering, needs you · 10m' }))
+
+    expect(fixture.ui.view()).toMatchObject({ kind: 'thread', sessionId: 'e1', profile: 'eng' })
+    expect(fixture.ui.sidebarCollapsed()).toBe(true)
+  })
+
   it('shows a quiet loading state before stored sessions hydrate', () => {
     mount(sidebarApp({ hydrated: false }).app)
 

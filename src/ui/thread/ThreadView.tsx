@@ -69,7 +69,7 @@ export function ThreadView(props: { sessionId: string }): JSX.Element {
     </div>
   </div>}>{thread => <div class="flex min-h-0 flex-1">
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header class="flex min-w-0 items-center gap-3 px-5 py-3 group-data-[sidebar=collapsed]/main:pl-14">
+      <header class="flex min-w-0 items-center gap-3 px-5 py-3 max-md:group-data-[sidebar=collapsed]/main:pl-14">
         <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface py-0.5 pl-0.5 pr-2.5 text-[13px] font-medium">
           <Avatar profile={profile()} name={profileName()} size={22} />
           {profile()?.title ?? profileName()}

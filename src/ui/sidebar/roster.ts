@@ -16,7 +16,7 @@ export interface RosterEntry {
   lastActive: number
 }
 
-type RosterApp = Pick<App, 'profiles' | 'sessions' | 'threads' | 'ui'>
+export type RosterApp = Pick<App, 'profiles' | 'sessions' | 'threads' | 'ui'>
 
 /** A thread waits on the user when its open view says so, or the gateway reports a pending question for it. */
 export function needsYou(app: Pick<App, 'sessions' | 'threads'>, sessionId: string): boolean {
@@ -75,4 +75,19 @@ export function currentProfile(app: RosterApp): string {
   if (view.profile !== null) return view.profile
   if (view.kind === 'thread') return app.threads.profileOf(view.sessionId) ?? app.profiles.defaultName()
   return app.profiles.defaultName()
+}
+
+/** Opens an agent on its most pressing thread: the oldest waiting on you, else the newest; a fresh thread when it has none. */
+export function openAgent(app: RosterApp, name: string): void {
+  setExpanded(app, name, true)
+  const entry = roster(app).find(candidate => candidate.profile.name === name)
+  const next = entry?.waiting[0] ?? entry?.active[0]
+  if (next) app.ui.openThread(next.session_id, name)
+  else app.ui.openNew(null, name)
+}
+
+/** Starts a thread with the agent in view, in the folder of the thread in view. */
+export function startThread(app: RosterApp): void {
+  const view = app.ui.view()
+  app.ui.openNew(view.kind === 'thread' ? app.threads.get(view.sessionId)?.cwd ?? null : null, currentProfile(app))
 }

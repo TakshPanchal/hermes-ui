@@ -85,7 +85,7 @@ function AppScreen(): JSX.Element {
     <Sidebar />
     <main data-sidebar={app.ui.sidebarCollapsed() ? 'collapsed' : 'open'} inert={app.ui.sidebarOverlay()} class="group/main relative flex min-w-0 flex-1 flex-col">
       <Show when={app.ui.sidebarCollapsed()}>
-        <button ref={showSidebar} type="button" class="absolute left-3 top-2.5 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg text-fg-muted hover:bg-surface hover:text-fg" aria-label={waiting() > 0 ? `Show sidebar, ${waiting()} waiting on you` : 'Show sidebar'} title="Show sidebar" onClick={() => app.ui.toggleSidebar()}>
+        <button ref={showSidebar} type="button" class="absolute left-3 top-2.5 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg text-fg-muted hover:bg-surface hover:text-fg md:hidden" aria-label={waiting() > 0 ? `Show sidebar, ${waiting()} waiting on you` : 'Show sidebar'} title="Show sidebar" onClick={() => app.ui.toggleSidebar()}>
           <Icon name="sidebar" />
           <Show when={waiting() > 0}><span aria-hidden="true" class="absolute right-1 top-1 h-2 w-2 rounded-full bg-ink ring-2 ring-bg" /></Show>
         </button>
