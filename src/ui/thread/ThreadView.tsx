@@ -56,7 +56,18 @@ export function ThreadView(props: { sessionId: string }): JSX.Element {
     }
     queueMicrotask(() => { if (pinned && scroller?.isConnected) scroller.scrollTop = scroller.scrollHeight })
   })
-  return <Show when={app.threads.get(props.sessionId)}>{thread => <div class="flex min-h-0 flex-1">
+  return <Show when={app.threads.get(props.sessionId)} fallback={<div role="status" class="min-w-0 flex-1">
+    <span class="sr-only">Loading conversation…</span>
+    <div aria-hidden="true" class="mx-auto flex max-w-[768px] flex-col gap-10 px-6 pt-16">
+      <div class="ml-auto h-12 w-2/5 rounded-3xl bg-surface-2 motion-safe:animate-pulse" />
+      <div class="flex flex-col gap-3">
+        <div class="h-4 w-11/12 rounded-md bg-surface-2 motion-safe:animate-pulse" />
+        <div class="h-4 w-4/5 rounded-md bg-surface-2 motion-safe:animate-pulse" />
+        <div class="h-4 w-3/5 rounded-md bg-surface-2 motion-safe:animate-pulse" />
+      </div>
+      <div class="ml-auto h-12 w-1/3 rounded-3xl bg-surface-2 motion-safe:animate-pulse" />
+    </div>
+  </div>}>{thread => <div class="flex min-h-0 flex-1">
     <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <header class="flex min-w-0 items-center gap-3 px-5 py-3 group-data-[sidebar=collapsed]/main:pl-14">
         <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface py-0.5 pl-0.5 pr-2.5 text-[13px] font-medium">

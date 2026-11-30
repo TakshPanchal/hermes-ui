@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import type { CronJobRow } from '../../gateway/contract'
 import type { Section } from '../../state/ui'
 import { Avatar } from '../Avatar'
+import { LoadingSkeleton } from '../LoadingSkeleton'
 
 type SectionData =
   | { kind: 'skills'; skills: Record<string, string[]> }
@@ -78,7 +79,7 @@ function Skills(props: { skills: Record<string, string[]> | undefined; loading: 
         onInput={event => setFilter(event.currentTarget.value)}
       />
     </label>
-    <Show when={!props.loading} fallback={<p role="status" class="text-[14px] text-fg-muted">Loading skills…</p>}>
+    <Show when={!props.loading} fallback={<LoadingSkeleton kind="skills" />}>
       <Show when={total() > 0} fallback={<p class="text-[14px] text-fg-muted">This agent has no skills installed.</p>}>
         <Show when={categories().length > 0} fallback={<p class="text-[14px] text-fg-muted">No skills match this filter.</p>}>
           <For each={categories()}>{category => <section class="flex flex-col gap-2">
@@ -94,7 +95,7 @@ function Skills(props: { skills: Record<string, string[]> | undefined; loading: 
 }
 
 function Cron(props: { jobs: CronJobRow[] | undefined; loading: boolean }): JSX.Element {
-  return <Show when={!props.loading} fallback={<p role="status" class="text-[14px] text-fg-muted">Loading scheduled jobs…</p>}>
+  return <Show when={!props.loading} fallback={<LoadingSkeleton kind="jobs" />}>
     <Show when={(props.jobs?.length ?? 0) > 0} fallback={<p class="text-[14px] text-fg-muted">No scheduled jobs for this agent. Create them by asking the agent or with <code class="rounded-md bg-code px-1.5 py-0.5 text-[13px] text-ink">hermes cron</code>.</p>}>
       <div class="flex flex-col gap-3">
         <For each={props.jobs}>{job => {

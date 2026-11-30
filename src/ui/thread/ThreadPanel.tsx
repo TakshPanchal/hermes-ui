@@ -6,6 +6,7 @@ import { toolTarget } from '../../lib/tools'
 import type { PanelTab } from '../../state/ui'
 import type { ToolCall } from '../../state/types'
 import { Icon } from '../Icon'
+import { LoadingSkeleton } from '../LoadingSkeleton'
 import { toasts } from '../toasts'
 
 interface Artifact {
@@ -155,7 +156,7 @@ export function ThreadPanel(props: { sessionId: string; profile: string; tab: Pa
     </header>
     <div class="min-h-0 flex-1 overflow-y-auto px-3 py-3">
       <Show when={props.tab === 'artifacts'} fallback={<section id="thread-panel-subagents" role="tabpanel" aria-labelledby="thread-panel-subagents-tab" class="flex flex-col gap-2">
-        <Show when={loading()}><p role="status" class="px-1 py-4 text-[14px] text-fg-muted">Loading subagents…</p></Show>
+        <Show when={loading() && subagents().length === 0}><LoadingSkeleton kind="subagents" /></Show>
         <Show when={error()}>{message => <p role="alert" class="px-1 py-4 text-[14px] text-danger">Could not load subagents: {message()}</p>}</Show>
         <Show when={!loading() && error() === null && subagents().length === 0}><p class="px-1 py-4 text-[14px] text-fg-muted">No subagents in this thread.</p></Show>
         <For each={subagents()}>{agent => <SubagentRow agent={agent} now={now()} />}</For>

@@ -37,7 +37,7 @@ function pendingThreadApp() {
   const open = vi.fn(() => new Promise<void>(resolve => { resolveResume = resolve }))
   const [current, setCurrent] = createSignal<ThreadState>()
   const resume = () => {
-    setCurrent(thread)
+    setCurrent({ ...thread, turns: [{ kind: 'user', id: 'u1', text: 'Resumed message', images: [], submissionId: null }] })
     resolveResume()
   }
   const leave = vi.fn(async () => undefined)
@@ -60,15 +60,19 @@ afterEach(() => {
 })
 
 describe('ThreadView', () => {
-  it('does not scroll before an unopened transcript renders, then renders after resume', () => {
+  it('shows a conversation skeleton until the resumed history arrives', () => {
     const pending = pendingThreadApp()
     const microtasks: VoidFunction[] = []
     vi.stubGlobal('queueMicrotask', (callback: VoidFunction) => microtasks.push(callback))
     const screen = render(() => <AppContext.Provider value={pending.app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+    expect(screen.getByRole('status').textContent).toBe('Loading conversation…')
+    expect(screen.queryByText('Resumed message')).toBeNull()
 
     expect(() => microtasks.splice(0).forEach(callback => callback())).not.toThrow()
     pending.resume()
     expect(screen.getByText('History')).toBeTruthy()
+    expect(screen.getByText('Resumed message')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
     expect(() => microtasks.splice(0).forEach(callback => callback())).not.toThrow()
   })
 
