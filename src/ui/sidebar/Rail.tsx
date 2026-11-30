@@ -24,7 +24,7 @@ export function Rail(props: { collapsed: boolean }): JSX.Element {
     return oldest ? `${entry.profile.title}, needs you · ${relativeTime(rowActivity(oldest), app.sessions.now())}` : entry.profile.title
   }
 
-  return <nav aria-label="Sidebar hidden" inert={!props.collapsed} class={`absolute inset-y-0 left-0 flex w-[52px] flex-col items-center bg-sidebar py-2 transition-opacity motion-reduce:transition-none motion-reduce:delay-0 max-md:hidden ${props.collapsed ? 'opacity-100 delay-75 duration-150' : 'opacity-0 duration-75'}`}>
+  return <nav aria-label="Sidebar hidden" inert={!props.collapsed} class={`absolute inset-y-0 left-0 flex w-[52px] flex-col items-center bg-sidebar py-2 transition-opacity ease-out motion-reduce:transition-none motion-reduce:delay-0 max-md:hidden ${props.collapsed ? 'opacity-100 delay-[40ms] duration-150' : 'opacity-0 duration-[60ms]'}`}>
     <div class="flex flex-col items-center gap-0.5">
       <button type="button" class={button} aria-label="Show sidebar" title={`Show sidebar (${mod}B)`} onClick={() => app.ui.toggleSidebar()}><Icon name="sidebar" /></button>
       <button type="button" class={button} aria-label="Search" title={`Search (${mod}K)`} onClick={() => app.ui.setPaletteOpen(true)}><Icon name="search" /></button>
