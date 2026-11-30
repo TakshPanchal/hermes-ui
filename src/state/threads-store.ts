@@ -143,7 +143,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
       const subscriptionId = state.subscriptionId
       if (subscriptionId !== null) {
         detachedSessions.add(sessionId)
-        await call(() => deps.client.request('session.detach', { session_id: sessionId, subscription_id: subscriptionId }), sessionId)
+        await detach(sessionId, subscriptionId)
       }
       if (isActive(sessionId)) return
       drop(sessionId)
@@ -166,6 +166,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     const submissionId = newId()
     const send = { submissionId, text: input.text, images: input.images }
     const turn: UserTurn = { kind: 'user', id: `user-${submissionId}`, text: input.text, images: input.images, submissionId }
+    const submittedBefore = submittedHere.has(sessionId)
     replace(sessionId, addUserTurn(state, turn))
     submittedHere.add(sessionId)
     if (deps.client.status !== 'ready' || isSessionBusy(sessionId) || requireThread(sessionId).outbox.length > 0) {
@@ -176,9 +177,23 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     try {
       await submit(sessionId, send)
     } catch (error) {
-      if (!(error instanceof DisconnectedError)) throw error
-      enqueue(sessionId, send)
+      if (error instanceof DisconnectedError) {
+        enqueue(sessionId, send)
+        return
+      }
+      // A rejection is final, so the caller's error is its only trace. A timeout is not: the gateway may have
+      // taken the prompt, so its turn stays and the next resume or event settles it.
+      if (error instanceof RpcError) unsend(sessionId, turn.id, submittedBefore)
+      throw error
     }
+  }
+
+  /** Take back the optimistic turn of a send the gateway refused. */
+  function unsend(sessionId: string, userTurnId: string, submittedBefore: boolean): void {
+    const state = threads[sessionId]
+    if (state === undefined) return
+    replace(sessionId, { ...state, turns: state.turns.filter(turn => turn.id !== userTurnId) })
+    if (!submittedBefore && state.outbox.length === 0 && !inFlightSends.has(sessionId)) submittedHere.delete(sessionId)
   }
 
   async function retry(sessionId: string, userTurnId: string): Promise<void> {
@@ -496,12 +511,20 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     if (state === undefined) return
     try {
       const subscriptionId = state.subscriptionId
-      if (subscriptionId !== null) await call(() => deps.client.request('session.detach', { session_id: sessionId, subscription_id: subscriptionId }), sessionId)
-    } catch (error) {
-      if (!(error instanceof RpcError && error.reason === 'not_found')) throw error
+      if (subscriptionId !== null) await detach(sessionId, subscriptionId)
     } finally {
       drop(sessionId)
       submittedHere.delete(sessionId)
+    }
+  }
+
+  /** Not through `call`: a not_found here means the subscription is already gone (a gateway restart, a new replay
+   *  epoch), not that the session was deleted, so it counts as detached and never reaches onSessionGone. */
+  async function detach(sessionId: string, subscriptionId: string): Promise<void> {
+    try {
+      await deps.client.request('session.detach', { session_id: sessionId, subscription_id: subscriptionId })
+    } catch (error) {
+      if (!(error instanceof RpcError && error.reason === 'not_found')) throw error
     }
   }
 

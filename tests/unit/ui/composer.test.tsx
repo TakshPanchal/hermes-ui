@@ -34,6 +34,7 @@ type Options = {
   result?: () => ModelOptionsResult | undefined
   recentCwds?: string[]
   draft?: string
+  profileOf?: (sessionId: string) => string | undefined
 }
 
 function makeApp(opts: Options = {}) {
@@ -51,7 +52,7 @@ function makeApp(opts: Options = {}) {
   const value: App = {
     client: { request: opts.request ?? vi.fn() } as unknown as App['client'],
     threads: {
-      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning, branch, profileOf: () => undefined,
+      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning, branch, profileOf: opts.profileOf ?? (() => undefined),
       open: vi.fn().mockResolvedValue(undefined), leave: vi.fn().mockResolvedValue(undefined), markRead: vi.fn(),
     } as unknown as App['threads'],
     sessions: { insert, refresh, row: () => undefined, recentCwds: () => opts.recentCwds ?? [] } as unknown as App['sessions'],
@@ -169,6 +170,16 @@ describe('Composer', () => {
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
     await fireEvent.drop(result.container.firstElementChild!, { dataTransfer: { files: [file] } })
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  })
+
+  it('uploads an image in the thread\'s profile', async () => {
+    const request = vi.fn().mockResolvedValue({ attached: true, path: '/tmp/image.png', mime: 'image/png', name: 'image.png' })
+    const setup = makeApp({ request, profileOf: sessionId => sessionId === 's1' ? 'eng' : undefined })
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="existing" sessionId="s1" /></AppContext.Provider>)
+
+    await fireEvent.paste(result.getByTestId('composer-input'), { clipboardData: { files: [new File(['image'], 'image.png', { type: 'image/png' })] } })
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith('image.attach_bytes', expect.objectContaining({ session_id: 's1', profile: 'eng' })))
   })
 
   it('prevents rapid existing-session sends', async () => {

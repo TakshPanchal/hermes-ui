@@ -369,6 +369,53 @@ describe('threads store', () => {
     expect(store.get('s1')?.outbox).toEqual([])
   })
 
+  it('keeps the optimistic turn of a send that times out, since the gateway may have taken it', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', snapshot())
+    client.replies.set('prompt.submit', new TimeoutError('prompt.submit'))
+    const store = createThreadsStore({ client, version: '1', newId: () => 'submission-a', scheduleFlush: callback => callback() })
+    await store.open('s1')
+
+    await expect(store.send('s1', { text: 'hello', images: [] })).rejects.toThrow('timed out')
+    expect(store.get('s1')?.turns.map(turn => turn.id)).toEqual(['user-submission-a'])
+  })
+
+  it('removes the optimistic turn of a send the gateway rejects and rethrows', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', { ...snapshot(), messages: [{ role: 'user', content: 'earlier', row_id: 1 }] })
+    client.queueReplies('prompt.submit', [
+      new RpcError('prompt.submit', 4009, 'session busy', { reason: 'busy' }),
+      { status: 'started', outcome: null, authority_epoch: 1, execution_generation: 7 },
+    ])
+    const ids = ['submission-a', 'submission-b']
+    const transitions: string[] = []
+    const store = createThreadsStore({ client, version: '1', newId: () => ids.shift()!, scheduleFlush: callback => callback(), onTransition: (_id, from, to) => transitions.push(`${from}>${to}`) })
+    await store.open('s1')
+    const before = store.get('s1')!.turns.map(turn => turn.id)
+
+    await expect(store.send('s1', { text: 'hello', images: [] })).rejects.toThrow('session busy')
+    expect(store.get('s1')?.turns.map(turn => turn.id)).toEqual(before)
+    expect(store.get('s1')).toMatchObject({ outbox: [], error: null })
+    expect(store.status('s1')).toBe('idle')
+    expect(transitions).toEqual([])
+
+    await store.send('s1', { text: 'again', images: [] })
+    expect(store.get('s1')?.turns.map(turn => turn.id)).toEqual([...before, 'user-submission-b'])
+  })
+
+  it('does not hold a thread attached for a send the gateway rejected', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', { ...snapshot('a'), running: true })
+    client.replies.set('prompt.submit', new RpcError('prompt.submit', 4009, 'session busy', { reason: 'busy' }))
+    client.replies.set('session.detach', { ok: true })
+    const store = createThreadsStore({ client, version: '1', newId: () => 'submission-a', isActive: () => false, scheduleFlush: callback => callback() })
+    await store.open('a')
+
+    await expect(store.send('a', { text: 'hello', images: [] })).rejects.toThrow('session busy')
+    await store.leave('a')
+    expect(store.get('a')).toBeUndefined()
+  })
+
   it('runs one replay at a time when ready arrives again during an in-flight replay', async () => {
     const client = new FakeClient()
     client.status = 'reconnecting'
@@ -594,6 +641,40 @@ describe('threads store', () => {
 
     expect(client.calls.filter(call => call.method === 'session.resume')).toHaveLength(2)
     expect(store.get('a')).toBeDefined()
+  })
+
+  it('treats not-found on detach as already detached, without reporting the session gone', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', snapshot('a'))
+    client.replies.set('session.detach', new RpcError('session.detach', 4004, 'no subscription', { reason: 'not_found' }))
+    const gone: string[] = []
+    let active = 'a'
+    const store = createThreadsStore({ client, version: '1', isActive: sessionId => sessionId === active, onSessionGone: id => gone.push(id), scheduleFlush: callback => callback() })
+    await store.open('a')
+
+    active = 'b'
+    await expect(store.leave('a')).resolves.toBeUndefined()
+    expect(client.calls.some(call => call.method === 'session.detach')).toBe(true)
+    expect(gone).toEqual([])
+    expect(store.get('a')).toBeUndefined()
+
+    active = 'a'
+    await store.open('a')
+    expect(client.calls.filter(call => call.method === 'session.resume')).toHaveLength(2)
+    expect(store.get('a')).toBeDefined()
+  })
+
+  it('does not report a temporary mutation target gone when its detach is not-found', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', snapshot())
+    client.replies.set('session.mutate', { session_id: 's1', operation: 'rename', revision: 5 })
+    client.replies.set('session.detach', new RpcError('session.detach', 4004, 'no subscription', { reason: 'not_found' }))
+    const gone: string[] = []
+    const store = createThreadsStore({ client, version: '1', newId: () => 'request-1', onSessionGone: id => gone.push(id), scheduleFlush: callback => callback() })
+
+    await expect(store.rename('s1', 'Renamed')).resolves.toBeUndefined()
+    expect(gone).toEqual([])
+    expect(store.get('s1')).toBeUndefined()
   })
 
   it('keeps a rapidly reopened thread attached after its prior detach completes', async () => {

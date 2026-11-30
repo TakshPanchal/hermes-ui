@@ -174,7 +174,7 @@ describe('createSessionsStore', () => {
     client.emitChanged()
     expect(client.calls).toHaveLength(2)
     client.emitReady()
-    expect(client.calls).toHaveLength(4)
+    await vi.waitFor(() => expect(client.calls).toHaveLength(4))
     store.dispose()
   })
 
@@ -197,15 +197,12 @@ describe('createSessionsStore', () => {
     }
   })
 
-  it('keeps the newest refresh when an older feed response resolves last', async () => {
-    const firstStored = deferred<ListFixture>()
-    const firstLive = deferred<ListFixture>()
-    const secondStored = deferred<ListFixture>()
-    const secondLive = deferred<ListFixture>()
-    const pending = [firstStored, firstLive, secondStored, secondLive]
+  it('runs one refresh at a time and reruns once for the calls made meanwhile', async () => {
+    const replies = [deferred<ListFixture>(), deferred<ListFixture>(), deferred<ListFixture>(), deferred<ListFixture>()]
+    let requests = 0
     const client: GatewayClientLike = {
       status: 'ready',
-      request: () => pending.shift()!.promise as never,
+      request: () => replies[requests++]!.promise as never,
       onEvent: () => () => undefined,
       onStatus: () => () => undefined,
       onReady: () => () => undefined,
@@ -213,13 +210,146 @@ describe('createSessionsStore', () => {
     const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
     const first = store.refresh()
     const second = store.refresh()
-    secondStored.resolve({ sessions: [{ ...storedFixture.sessions[1]!, title: 'Second refresh' }], scope: 'stored', next_cursor: null })
-    secondLive.resolve({ sessions: [], scope: 'live' })
-    await second
-    firstStored.resolve({ sessions: [{ ...storedFixture.sessions[0]!, title: 'First refresh' }], scope: 'stored', next_cursor: null })
-    firstLive.resolve({ sessions: [], scope: 'live' })
+    const third = store.refresh()
+    expect(third).toBe(second)
+    expect(requests).toBe(2)
+    replies[0]!.resolve({ sessions: [{ ...storedFixture.sessions[0]!, title: 'First refresh' }], scope: 'stored', next_cursor: null })
+    replies[1]!.resolve({ sessions: [], scope: 'live' })
     await first
+    expect(store.rows().map(row => row.title)).toEqual(['First refresh'])
+    await vi.waitFor(() => expect(requests).toBe(4))
+    replies[2]!.resolve({ sessions: [{ ...storedFixture.sessions[1]!, title: 'Second refresh' }], scope: 'stored', next_cursor: null })
+    replies[3]!.resolve({ sessions: [], scope: 'live' })
+    await second
     expect(store.rows().map(row => row.title)).toEqual(['Second refresh'])
+    expect(requests).toBe(4)
+    store.dispose()
+  })
+
+  it('reruns after a refresh that failed', async () => {
+    const client = fakeClient()
+    const request = client.request
+    let fail = true
+    client.request = (async (method: never, params: never) => {
+      if (fail) throw new DisconnectedError()
+      return request(method, params)
+    }) as typeof client.request
+    const store = createSessionsStore({ client, attachedIds: () => [] })
+    const first = store.refresh()
+    const second = store.refresh()
+    fail = false
+    await expect(first).rejects.toBeInstanceOf(DisconnectedError)
+    await second
+    expect(store.hydrated()).toBe(true)
+    expect(store.loadError()).toBe(false)
+    store.dispose()
+  })
+
+  it('keeps an older page that loads while a refresh runs', async () => {
+    const client = fakeClient()
+    const request = client.request
+    const older = deferred<ListFixture>()
+    client.request = ((method: never, params: { cursor?: string }) => params.cursor ? older.promise : request(method, params as never)) as typeof client.request
+    const store = createSessionsStore({ client, attachedIds: () => [] })
+    await store.refresh()
+
+    const loading = store.loadMore()
+    await store.refresh()
+    older.resolve({ sessions: [storedPage], scope: 'stored', next_cursor: null })
+    await loading
+
+    expect(ids(store.rows())).toContain('fixture-page-6')
+    expect(store.hasMore()).toBe(false)
+    await store.refresh()
+    expect(ids(store.rows())).toContain('fixture-page-6')
+    store.dispose()
+  })
+
+  it('keeps an older page that lands before a refresh already in flight', async () => {
+    const client = fakeClient()
+    const store = createSessionsStore({ client, attachedIds: () => [] })
+    await store.refresh()
+
+    const refreshing = store.refresh()
+    await store.loadMore()
+    await refreshing
+
+    expect(ids(store.rows())).toContain('fixture-page-6')
+    expect(store.hasMore()).toBe(false)
+    store.dispose()
+  })
+
+  it('drops threads deleted elsewhere after older pages were loaded', async () => {
+    const client = fakeClient()
+    const request = client.request
+    const olderPage = { ...storedPage, session_id: 'fixture-page-7', id: 'fixture-page-7' }
+    let older: SessionRow[] = [storedPage, olderPage]
+    client.request = (async (method: never, params: { cursor?: string }) => params.cursor
+      ? { sessions: older, scope: 'stored', next_cursor: null }
+      : request(method, params as never)) as typeof client.request
+    client.setLiveRows([])
+    const store = createSessionsStore({ client, attachedIds: () => [] })
+    await store.refresh()
+    await store.loadMore()
+    expect(ids(store.rows())).toEqual(expect.arrayContaining(['fixture-session-2', 'fixture-page-6', 'fixture-page-7']))
+
+    client.setStoredRows(storedFixture.sessions.filter(row => row.session_id !== 'fixture-session-2'))
+    older = [olderPage]
+    await store.refresh()
+
+    expect(ids(store.rows())).toContain('fixture-page-7')
+    expect(ids(store.rows())).not.toContain('fixture-session-2')
+    expect(ids(store.rows())).not.toContain('fixture-page-6')
+    store.dispose()
+  })
+
+  it('asks every profile for its live statuses and keeps a failed profile\'s last answer', async () => {
+    const client = fakeClient()
+    const request = client.request
+    const active: Record<string, { session_key: string; status: string }[] | null> = {
+      default: [{ session_key: 'd1', status: 'working' }],
+      eng: [{ session_key: 'e1', status: 'waiting' }],
+    }
+    client.request = (async (method: string, params: { profile?: string }) => {
+      if (method !== 'session.active_list') return request(method as never, params as never)
+      client.calls.push({ method, params })
+      const sessions = active[params.profile ?? '']
+      if (!sessions) throw new DisconnectedError()
+      return { sessions }
+    }) as typeof client.request
+    const store = createSessionsStore({ client, attachedIds: () => [], profiles: () => ['default', 'eng'], statusPollMs: 60_000, isVisible: () => true })
+    await store.refresh()
+
+    await vi.waitFor(() => expect(store.liveStatus('e1')).toBe('waiting'))
+    expect(store.liveStatus('d1')).toBe('working')
+    expect(client.calls.filter(call => (call as { method: string }).method === 'session.active_list')).toEqual([
+      { method: 'session.active_list', params: { profile: 'default' } },
+      { method: 'session.active_list', params: { profile: 'eng' } },
+    ])
+
+    active.default = [{ session_key: 'd2', status: 'streaming' }]
+    active.eng = null
+    await store.refresh()
+
+    await vi.waitFor(() => expect(store.liveStatus('d2')).toBe('streaming'))
+    expect(store.liveStatus('d1')).toBeNull()
+    expect(store.liveStatus('e1')).toBe('waiting')
+    store.dispose()
+  })
+
+  it('asks for live statuses without a profile when it lists without one', async () => {
+    const client = fakeClient()
+    const request = client.request
+    client.request = (async (method: string, params: never) => {
+      if (method !== 'session.active_list') return request(method as never, params)
+      client.calls.push({ method, params })
+      return { sessions: [{ session_key: 'u1', status: 'waiting' }] }
+    }) as typeof client.request
+    const store = createSessionsStore({ client, attachedIds: () => [], statusPollMs: 60_000, isVisible: () => true })
+    await store.refresh()
+
+    await vi.waitFor(() => expect(store.liveStatus('u1')).toBe('waiting'))
+    expect(client.calls).toContainEqual({ method: 'session.active_list', params: {} })
     store.dispose()
   })
 

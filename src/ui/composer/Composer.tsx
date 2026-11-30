@@ -53,7 +53,7 @@ export function Composer(props: { mode: 'existing'; sessionId: string } | { mode
     if (!chip) return
     setChips(current => current.map(candidate => candidate.id === id ? { ...candidate, status: 'uploading', error: null } : candidate))
     try {
-      const attached = await withPreview(await attachImage(app.client, idForSession, chip.file), chip.file)
+      const attached = await withPreview(await attachImage(app.client, idForSession, chip.file, app.threads.profileOf(idForSession)), chip.file)
       if (disposed) return
       setChips(current => current.map(candidate => candidate.id === id ? { ...candidate, status: 'ready', attached, error: null } : candidate))
     } catch (error) {

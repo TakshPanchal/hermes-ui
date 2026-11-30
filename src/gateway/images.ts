@@ -37,11 +37,13 @@ export class ImageRefused extends Error {
   }
 }
 
-export async function attachImage(client: Pick<GatewayClientLike, 'request'>, sessionId: string, file: File): Promise<AttachedImage> {
+/** `profile`: the thread's profile, so the upload lands where its session lives; omitted for the launch profile. */
+export async function attachImage(client: Pick<GatewayClientLike, 'request'>, sessionId: string, file: File, profile?: string | null): Promise<AttachedImage> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
     const result = await client.request('image.attach_bytes', {
       session_id: sessionId,
+      ...(profile === undefined || profile === null ? {} : { profile }),
       content_base64: bytesToBase64(bytes),
       filename: file.name,
     })

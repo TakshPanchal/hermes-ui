@@ -44,6 +44,20 @@ describe('attachImage', () => {
     expect(calls).toEqual([{ method: 'image.attach_bytes', params: { session_id: 'session-1', content_base64: 'SGk=', filename: 'cat.png' } }])
   })
 
+  it('names the thread\'s profile when it is known and omits it for the launch profile', async () => {
+    const calls: { profile?: string }[] = []
+    const client = { request: async (_method: string, params: { profile?: string }) => { calls.push(params); return { attached: true, path: '/cache/cat.png' } } }
+    const image = new File([new Uint8Array([72, 105])], 'cat.png', { type: 'image/png' })
+
+    await attachImage(client as never, 'session-1', image, 'eng')
+    await attachImage(client as never, 'session-1', image, null)
+    await attachImage(client as never, 'session-1', image, undefined)
+
+    expect(calls[0]).toEqual({ session_id: 'session-1', profile: 'eng', content_base64: 'SGk=', filename: 'cat.png' })
+    expect('profile' in calls[1]!).toBe(false)
+    expect('profile' in calls[2]!).toBe(false)
+  })
+
   it('normalizes refusal results and RPC validation failures for attachment chips', async () => {
     const image = new File(['x'], 'cat.png', { type: 'image/png' })
     const refused = { request: async () => ({ attached: false, message: 'image rejected' }) }

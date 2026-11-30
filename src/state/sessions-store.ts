@@ -73,6 +73,8 @@ export function createSessionsStore(deps: {
   const [live, setLive] = createSignal<Readonly<Record<string, SessionRow[]>>>({})
   const [cursors, setCursors] = createSignal<Readonly<Record<string, string | null>>>({})
   const [statuses, setStatuses] = createSignal<ReadonlyMap<string, LiveSessionStatus>>(new Map())
+  /** The last `session.active_list` answer of each feed: a feed whose request fails keeps its own. */
+  let scopeStatuses: Record<string, [string, LiveSessionStatus][]> = {}
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set())
   const [hydrated, setHydrated] = createSignal(false)
   const [unreadAway, setUnreadAway] = createSignal<ReadonlySet<string>>(new Set())
@@ -83,7 +85,10 @@ export function createSessionsStore(deps: {
   const [archived, setArchivedRecords] = createSignal(readArchived(storage))
   let previousRunning = new Set<string>()
   const loadingMore = new Set<string>()
-  const pagesLoaded = new Set<string>()
+  /** Older pages loaded per feed, so a refresh can list just as deep. */
+  const olderPages = new Map<string, number>()
+  let refreshing: Promise<void> | null = null
+  let rerun: Promise<void> | null = null
   let feedSeq = 0
   let liveSeq = 0
   let statusSeq = 0
@@ -149,20 +154,45 @@ export function createSessionsStore(deps: {
   }
   const refreshStatuses = async () => {
     if (statusPollMs <= 0) return
+    const names = scopes()
+    if (!names) return
     const seq = ++statusSeq
-    const result = await deps.client.request('session.active_list', {})
-    if (seq === statusSeq) setStatuses(new Map(result.sessions.map(item => [item.session_key, item.status])))
+    // The gateway answers for one profile at a time: unscoped, only the launch profile's threads.
+    const results = await Promise.allSettled(names.map(scope => deps.client.request('session.active_list', scoped(scope))))
+    if (seq !== statusSeq) return
+    scopeStatuses = Object.fromEntries(names.flatMap((scope, index) => {
+      const result = results[index]!
+      const entries = result.status === 'fulfilled' ? result.value.sessions.map((item): [string, LiveSessionStatus] => [item.session_key, item.status]) : scopeStatuses[scope]
+      return entries ? [[scope, entries]] : []
+    }))
+    setStatuses(new Map(Object.values(scopeStatuses).flat()))
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
-  const refresh = async () => {
+  /** The newest stored page and as many older ones as are loaded, so a thread deleted elsewhere leaves the list at any depth. */
+  const listStored = async (scope: string, depth: number) => {
+    const params = { ...scoped(scope), scope: 'stored', limit: 200, picker: true } as const
+    let page = await deps.client.request('session.list', params)
+    const sessions = [...page.sessions]
+    let older = 0
+    for (; older < depth && page.next_cursor; older++) {
+      page = await deps.client.request('session.list', { ...params, cursor: page.next_cursor })
+      const known = new Set(sessions.map(row => row.session_id))
+      sessions.push(...page.sessions.filter(row => !known.has(row.session_id)))
+    }
+    return { sessions, next_cursor: page.next_cursor ?? null, older }
+  }
+  const runRefresh = async () => {
     const names = scopes()
     if (!names) return
     const seq = ++feedSeq
     const liveRequestSeq = ++liveSeq
     const requestedAt = clock()
+    const depths = names.map(scope => olderPages.get(scope) ?? 0)
     void refreshStatuses().catch(() => undefined)
     try {
-      const results = await Promise.all(names.map(scope => Promise.all([
-        deps.client.request('session.list', { ...scoped(scope), scope: 'stored', limit: 200, picker: true }),
+      const results = await Promise.all(names.map((scope, index) => Promise.all([
+        listStored(scope, depths[index]!),
         deps.client.request('session.list', { ...scoped(scope), scope: 'live', limit: 200 }),
       ])))
       if (seq !== feedSeq) return
@@ -174,14 +204,15 @@ export function createSessionsStore(deps: {
         names.forEach((scope, index) => {
           const [storedResult, liveResult] = results[index]!
           const storedRows = patchRows(tag(scope, storedResult.sessions))
-          if (pagesLoaded.has(scope)) {
-            // Older pages the user scrolled in stay; only the newest page is replaced.
+          if ((olderPages.get(scope) ?? 0) !== depths[index]) {
+            // An older page arrived while this listing was in flight: it stays, and the next refresh lists that deep.
             const fresh = new Set(storedRows.map(row => row.session_id))
             nextStored[scope] = [...storedRows, ...(stored()[scope] ?? []).filter(row => !fresh.has(row.session_id))]
             nextCursors[scope] = cursors()[scope] ?? null
           } else {
             nextStored[scope] = storedRows
-            nextCursors[scope] = storedResult.next_cursor ?? null
+            nextCursors[scope] = storedResult.next_cursor
+            olderPages.set(scope, storedResult.older)
           }
           nextLive[scope] = tag(scope, liveResult.sessions)
         })
@@ -197,21 +228,29 @@ export function createSessionsStore(deps: {
       throw error
     }
   }
+  /** One listing in flight; calls made meanwhile share a single rerun after it, which lists what changed since it began. */
+  const refresh = (): Promise<void> => {
+    if (!refreshing) return refreshing = runRefresh().finally(() => { refreshing = null })
+    return rerun ??= refreshing.catch(() => undefined).then(() => {
+      rerun = null
+      return refresh()
+    })
+  }
   const loadMore = async (scope = UNSCOPED) => {
     const next = cursors()[scope]
     if (!next || loadingMore.has(scope)) return
-    const seq = feedSeq
     loadingMore.add(scope)
     try {
       const result = await deps.client.request('session.list', { ...scoped(scope), scope: 'stored', limit: 200, picker: true, cursor: next })
-      if (seq !== feedSeq) return
+      // A refresh meanwhile does not void the page: it is added to whatever rows are listed now. Only a feed that is gone drops it.
+      if (!scopes()?.includes(scope)) return
       setStored(current => {
         const rows = current[scope] ?? []
         const known = new Set(rows.map(row => row.session_id))
         return { ...current, [scope]: [...rows, ...patchRows(tag(scope, result.sessions)).filter(row => !known.has(row.session_id))] }
       })
       setCursors(current => ({ ...current, [scope]: result.next_cursor ?? null }))
-      pagesLoaded.add(scope)
+      olderPages.set(scope, (olderPages.get(scope) ?? 0) + 1)
     } finally {
       loadingMore.delete(scope)
     }
