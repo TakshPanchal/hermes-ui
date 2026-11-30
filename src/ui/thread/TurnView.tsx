@@ -32,11 +32,11 @@ export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn 
         <Show when={user().images.length > 0}><div class="mt-2 flex flex-wrap gap-2"><For each={user().images}>{image => <Show when={image.previewUrl} fallback={<span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-fg-muted"><span aria-hidden="true">▣</span>{image.name}</span>}><img class="h-20 w-20 rounded-xl object-cover" src={image.previewUrl} alt={image.name} /></Show>}</For></div></Show>
       </article>
       <Show when={!props.running}>
-        <Show when={confirming()} fallback={<div class="mt-1 flex gap-0.5 opacity-0 transition-opacity duration-150 group-hover/user:opacity-100 focus-within:opacity-100">
+        <Show when={confirming()} fallback={<div class="mt-1 flex select-none gap-0.5 opacity-0 transition-opacity duration-150 group-hover/user:opacity-100 focus-within:opacity-100">
           <button type="button" class={ACTION} aria-label="Edit and resend" title="Rewind to this message to edit and resend it" onClick={() => setConfirming(true)}><Icon name="pen" /></button>
           <button type="button" class={ACTION} aria-label="Fork from here" title="Re-ask this message in a new thread; this thread stays as it is" disabled={busy()} onClick={() => act(() => branchThread(app, props.sessionId, { userTurnId: user().id }))}><Icon name="branch" /></button>
         </div>}>
-          <div role="group" aria-label="Confirm rewind" class="mt-2 flex flex-wrap items-center justify-end gap-2 text-[14px] text-fg-muted">
+          <div role="group" aria-label="Confirm rewind" class="mt-2 flex select-none flex-wrap items-center justify-end gap-2 text-[14px] text-fg-muted">
             <span>Rewinding removes this message and everything after it.</span>
             <button type="button" class="rounded-full bg-ink px-3 py-1 text-bg disabled:opacity-40" disabled={busy()} onClick={() => act(() => rewindThread(app, props.sessionId, user().id))}>Rewind</button>
             <button type="button" class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" disabled={busy()} onClick={() => setConfirming(false)}>Cancel</button>
@@ -72,7 +72,7 @@ export function TurnView(props: { sessionId: string; turn: Turn; previous: Turn 
     </div>
     <Show when={assistant().error}>{error => <div class="mt-3 flex items-center gap-3 text-[14px] text-danger">{error().message}<Show when={error().recoverable && previousUser()}><button class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" onClick={retry}>Retry</button></Show></div>}</Show>
     <Show when={finished() && replyText()}>
-      <div class={`mt-1 -ml-1.5 flex gap-0.5 transition-opacity duration-150 ${props.last ? '' : 'opacity-0 group-hover/reply:opacity-100 focus-within:opacity-100'}`}>
+      <div class={`mt-1 -ml-1.5 flex select-none gap-0.5 transition-opacity duration-150 ${props.last ? '' : 'opacity-0 group-hover/reply:opacity-100 focus-within:opacity-100'}`}>
         <button type="button" class={ACTION} aria-label={copied() ? 'Copied' : 'Copy reply'} title="Copy" onClick={copy}><Icon name={copied() ? 'check' : 'copy'} /></button>
         <Show when={!props.running && previousUser()}><button type="button" class={ACTION} aria-label="Retry" title="Send the previous message again" onClick={retry}><Icon name="retry" /></button></Show>
       </div>

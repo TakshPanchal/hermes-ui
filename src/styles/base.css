@@ -32,6 +32,7 @@ body { margin: 0; background: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .menu-item [data-icon="branch"] .icon-fork * { animation: none !important; } }
 
 .md { font-size: 16px; line-height: 1.75; }
+.md ::selection { background-color: color-mix(in oklch, var(--ink) 22%, var(--bg)); }
 .md > :first-child { margin-top: 0; }
 .md p + p, .md p + ul, .md p + ol, .md ul + p, .md ol + p { margin-top: 0.9em; }
 .md ul, .md ol { margin: 0.6em 0; padding-left: 1.5em; }
@@ -49,7 +50,7 @@ body { margin: 0; background: var(--bg); }
 .md table { width: 100%; margin: 1em 0; border-collapse: collapse; font-size: 14px; }
 .md th, .md td { border-bottom: 1px solid var(--border); padding: 0.5em 0.75em; text-align: left; }
 .md th { font-weight: 600; }
-.md code { padding: 0.15em 0.4em; border-radius: 6px; background: var(--surface); font-family: ui-monospace, "SF Mono", "JetBrains Mono", monospace; font-size: 13.5px; }
+.md code { padding-block: 0.15em; border-radius: 6px; background: var(--surface); font-family: ui-monospace, "SF Mono", "JetBrains Mono", monospace; font-size: 13.5px; }
 .md .code-card { margin: 1em 0; overflow: hidden; border-radius: 16px; background: var(--code); border: 1px solid var(--border); }
 .md .code-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0 16px; color: var(--fg-muted); font-size: 13px; }
 .md .code-card-head > :last-child { margin-left: auto; }
