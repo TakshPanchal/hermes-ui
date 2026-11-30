@@ -7,9 +7,11 @@ const HIDDEN_DISPLAY_KINDS = new Set(['hidden', 'internal_notification'])
 
 /** Transcript rows → turns. Accepts the gateway's display projection (`text`, `name`, `args`) and raw stored
  *  rows (`content`, `tool_name`). Consecutive assistant and tool rows become one assistant turn, as a live turn is.
- *  `stored` is the raw row list, used only to find the row that precedes each user message. */
+ *  `stored` is the raw row list: it locates the row that precedes each user message, and supplies tool results,
+ *  which the display projection leaves out of its tool rows. */
 export function turnsFromMessages(messages: TranscriptMessage[], stored: TranscriptMessage[] = messages): Turn[] {
   const storedRowIds = stored.flatMap(row => typeof row.row_id === 'number' ? [row.row_id] : [])
+  const storedResults = new Map(stored.flatMap(row => row.role === 'tool' && typeof row.tool_call_id === 'string' && typeof row.content === 'string' ? [[row.tool_call_id, row.content] as const] : []))
   const turns: Turn[] = []
   messages.forEach((message, index) => {
     if (typeof message.display_kind === 'string' && HIDDEN_DISPLAY_KINDS.has(message.display_kind)) return
@@ -31,9 +33,10 @@ export function turnsFromMessages(messages: TranscriptMessage[], stored: Transcr
         args: objectOrNull(message.args),
         argsText: null,
         status: 'done',
+        ...(message.is_error === true ? { isError: true } : {}),
         durationS: null,
         summary: null,
-        resultText: text || null,
+        resultText: text || storedResults.get(stringValue(message.tool_call_id)) || null,
         inlineDiff: null,
         progress: null,
       } }
@@ -223,6 +226,7 @@ function completeTool(state: ThreadState, payload: Record<string, unknown>): Thr
   const update = (tool: ToolCall): ToolCall => ({
     ...tool,
     status: 'done',
+    ...(typeof payload.is_error === 'boolean' ? { isError: payload.is_error } : {}),
     ...(has(payload, 'duration_s') ? { durationS: nullableNumber(payload.duration_s) } : {}),
     ...(has(payload, 'summary') ? { summary: nullableString(payload.summary) } : {}),
     ...(has(payload, 'result_text') ? { resultText: nullableString(payload.result_text) } : has(payload, 'result') ? { resultText: nullableString(payload.result) } : {}),

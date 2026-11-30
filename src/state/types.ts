@@ -12,6 +12,7 @@ export interface ToolCall {
   args: Record<string, unknown> | null
   argsText: string | null
   status: 'running' | 'done'
+  isError?: boolean
   durationS: number | null
   summary: string | null
   resultText: string | null

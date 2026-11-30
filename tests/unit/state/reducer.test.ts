@@ -59,6 +59,32 @@ describe('thread reducer', () => {
     ])
   })
 
+  it('takes the result of a display tool row from the stored row with the same tool_call_id', () => {
+    const stored = [
+      { role: 'assistant', content: '', row_id: 1, tool_calls: [{ id: 't1' }, { id: 't2' }, { id: 't3' }] },
+      { role: 'tool', content: 'file.txt', tool_call_id: 't1', tool_name: 'terminal', row_id: 2 },
+      { role: 'tool', content: 'raw three', tool_call_id: 't3', tool_name: 'terminal', row_id: 3 },
+      { role: 'tool', content: { not: 'text' }, tool_call_id: 't4', tool_name: 'terminal', row_id: 4 },
+      { role: 'assistant', content: 'not a result', tool_call_id: 't5', row_id: 5 },
+    ]
+    const turns = turnsFromMessages([
+      { role: 'tool', name: 'terminal', context: 'ls', args: { command: 'ls' }, tool_call_id: 't1' },
+      { role: 'tool', name: 'terminal', context: 'pwd', args: { command: 'pwd' }, tool_call_id: 't2' },
+      { role: 'tool', name: 'terminal', tool_call_id: 't3', text: 'display three' },
+      { role: 'tool', name: 'terminal', tool_call_id: 't4' },
+      { role: 'tool', name: 'terminal', tool_call_id: 't5' },
+      { role: 'tool', name: 'terminal' },
+    ], stored)
+    expect(turns).toMatchObject([{ kind: 'assistant', parts: [
+      { kind: 'tool', tool: { id: 't1', name: 'terminal', context: 'ls', args: { command: 'ls' }, resultText: 'file.txt' } },
+      { kind: 'tool', tool: { id: 't2', context: 'pwd', resultText: null } },
+      { kind: 'tool', tool: { id: 't3', resultText: 'display three' } },
+      { kind: 'tool', tool: { id: 't4', resultText: null } },
+      { kind: 'tool', tool: { id: 't5', resultText: null } },
+      { kind: 'tool', tool: { resultText: null } },
+    ] }])
+  })
+
   it('keeps transcript turns when adopting a resume and appends optimistic user turns', () => {
     const withUser = addUserTurn(state(), { kind: 'user', id: 'u1', text: 'queued', images: [], submissionId: 'submit-1' })
     const resumed = adoptResume(withUser, {

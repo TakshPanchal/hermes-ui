@@ -5,6 +5,26 @@ import { ToolRow } from '../../../src/ui/thread/ToolRow'
 const tool = { id: 't1', name: 'shell', context: null, args: { command: 'pwd' }, argsText: null, status: 'done' as const, durationS: 12, summary: 'done', resultText: 'one\ntwo', inlineDiff: null, progress: null }
 
 describe('ToolRow', () => {
+  it('keeps the exact terminal command visible when toggling successful output', async () => {
+    const command = 'printf "%s\\n" "$HOME" && pwd'
+    const screen = render(() => <ToolRow tool={{ ...tool, name: 'terminal', context: 'printf + 1 command', args: { command }, resultText: '{"output":"worktree","exit_code":0}' }} />)
+    expect(screen.getByText(command)).toBeTruthy()
+    const output = screen.getByRole('button', { name: 'Output' })
+    expect(screen.queryByText('worktree')).toBeNull()
+    await fireEvent.click(output)
+    expect(screen.getByText('worktree')).toBeTruthy()
+    expect(screen.getByText(command)).toBeTruthy()
+    expect(screen.queryByLabelText('Arguments')).toBeNull()
+  })
+
+  it('opens failed terminal output even when the diagnostic is outside stdout', async () => {
+    const screen = render(() => <ToolRow tool={{ ...tool, name: 'terminal', resultText: '{"output":"","exit_code":-1,"error":"Command denied"}' }} />)
+    expect(screen.getByText('Command denied')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Output' }))
+    expect(screen.queryByText('Command denied')).toBeNull()
+    expect(screen.getByText(/^exit -1\b/)).toBeTruthy()
+  })
+
   it('reveals pretty arguments and result after a click', async () => {
     const screen = render(() => <ToolRow tool={tool} />)
     expect(screen.getByTestId('tool-row')).toBeTruthy()

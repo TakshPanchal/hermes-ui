@@ -3,12 +3,24 @@ import { Icon } from '../Icon'
 import { formatDuration } from '../../lib/time'
 import { ARGUMENT_CHARACTER_CAP, capCharacters, capLines, clarifyView, OUTPUT_LINE_CAP, prettyArgs, toolResultView, toolTarget, type ClarifyItem, type ClarifyStatus, type ClarifyView } from '../../lib/tools'
 import type { ToolCall } from '../../state/types'
+import { TerminalRow } from './TerminalRow'
 
 const LABEL = 'mb-1 text-[13px] font-medium text-fg-subtle'
 const STATUS_TEXT: Record<ClarifyStatus, string> = { answered: '', unknown: '', skipped: 'Skipped', unanswered: 'No answer', pending: 'Waiting for your answer' }
 const OUTCOME_TEXT: Record<string, string> = { cancelled: 'Cancelled before every question was answered.', timed_out: 'Timed out before every question was answered.', undelivered: 'No client was connected to answer.' }
 
 export function ToolRow(props: { tool: ToolCall }): JSX.Element {
+  const command = createMemo(() => {
+    if (props.tool.name !== 'terminal') return null
+    const command = props.tool.args?.command
+    return typeof command === 'string' ? command : null
+  })
+  return <Show when={command()} fallback={<GenericToolRow tool={props.tool} />}>
+    {text => <TerminalRow tool={props.tool} command={text()} />}
+  </Show>
+}
+
+function GenericToolRow(props: { tool: ToolCall }): JSX.Element {
   const [expanded, setExpanded] = createSignal(false)
   return <div data-testid="tool-row" class="text-[14px]">
     <button class="flex w-full items-center gap-2 rounded-lg py-1 text-left text-fg-muted transition-colors duration-150 hover:text-fg" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
