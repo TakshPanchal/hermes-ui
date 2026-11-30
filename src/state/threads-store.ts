@@ -209,7 +209,6 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     await withMutationTarget(sessionId, async () => {
       const result = await fenced(sessionId, current => deps.client.request('session.mutate', { session_id: sessionId, request_id: newId(), expected_revision: current.revision, operation: 'rename', payload: { title } }))
       applyMutationReceipt(sessionId, result, { title })
-      deps.onTitle?.(sessionId, title)
     }, threads[sessionId])
   }
 
@@ -566,9 +565,12 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   function replace(sessionId: string, state: ThreadState, previousStatus = threads[sessionId] === undefined ? null : threadStatus(threads[sessionId]!)): void {
+    const previousTitle = threads[sessionId]?.title
     const nextStatus = threadStatus(state)
     if (previousStatus === 'working' && nextStatus === 'idle' && !isActive(sessionId)) state = { ...state, unread: true }
     setThreads(sessionId, state)
+    // The sidebar lists threads from session.list, which only learns a title the gateway generates after the turn on its next refresh.
+    if (previousTitle !== undefined && state.title && state.title !== previousTitle) deps.onTitle?.(sessionId, state.title)
     if (previousStatus !== null && previousStatus !== nextStatus) deps.onTransition?.(sessionId, previousStatus, nextStatus)
   }
 

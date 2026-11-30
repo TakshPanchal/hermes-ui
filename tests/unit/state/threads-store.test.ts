@@ -109,6 +109,18 @@ describe('threads store', () => {
     expect(client.calls).toContainEqual({ method: 'prompt.submit', params: { session_id: 's1', text: 'hello', submission_id: 'id-1' } })
   })
 
+  it('reports a title the gateway generates mid-thread, as it does a rename', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.resume', snapshot())
+    const titles: Array<[string, string]> = []
+    const store = createThreadsStore({ client, version: '1', scheduleFlush: callback => callback(), onTitle: (sessionId, title) => titles.push([sessionId, title]) })
+
+    await store.open('s1')
+    client.emit({ type: 'session.title', session_id: 's1', payload: { session_id: 's1', title: 'Recap last session' } } as never)
+    expect(store.get('s1')?.title).toBe('Recap last session')
+    expect(titles).toEqual([['s1', 'Recap last session']])
+  })
+
   it('branches the whole thread, or only what precedes a chosen message', async () => {
     const client = new FakeClient()
     client.replies.set('session.resume', { ...snapshot(), messages: [{ role: 'user', content: 'one', row_id: 1 }, { role: 'assistant', content: 'reply', row_id: 2 }, { role: 'user', content: 'two', row_id: 3 }] })

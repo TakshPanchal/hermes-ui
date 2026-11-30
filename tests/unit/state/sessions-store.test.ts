@@ -223,6 +223,34 @@ describe('createSessionsStore', () => {
     store.dispose()
   })
 
+  it('keeps a patched title when a refresh started before it resolves with the old one', async () => {
+    const replies = [deferred<ListFixture>(), deferred<ListFixture>(), deferred<ListFixture>(), deferred<ListFixture>()]
+    const pending = [...replies]
+    const client: GatewayClientLike = {
+      status: 'ready',
+      request: () => pending.shift()!.promise as never,
+      onEvent: () => () => undefined,
+      onStatus: () => () => undefined,
+      onReady: () => () => undefined,
+    }
+    const untitled = { ...storedFixture.sessions[0]!, title: '' }
+    const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })
+
+    const stale = store.refresh()
+    store.patch(untitled.session_id, { title: 'Recap last session' })
+    replies[0]!.resolve({ sessions: [untitled], scope: 'stored', next_cursor: null })
+    replies[1]!.resolve({ sessions: [untitled], scope: 'live' })
+    await stale
+    expect(store.row(untitled.session_id)?.title).toBe('Recap last session')
+
+    const fresh = store.refresh()
+    replies[2]!.resolve({ sessions: [{ ...untitled, title: 'Renamed elsewhere' }], scope: 'stored', next_cursor: null })
+    replies[3]!.resolve({ sessions: [], scope: 'live' })
+    await fresh
+    expect(store.row(untitled.session_id)?.title).toBe('Renamed elsewhere')
+    store.dispose()
+  })
+
   it('merges live state into remote search results and excludes hidden rows', async () => {
     const client = fakeClient()
     const store = createSessionsStore({ client, attachedIds: () => [], pollMs: 0 })

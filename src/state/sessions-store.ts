@@ -87,6 +87,12 @@ export function createSessionsStore(deps: {
   let feedSeq = 0
   let liveSeq = 0
   let statusSeq = 0
+  /** Local edits (a rename, a generated title) with the feed generation they were made in: a listing requested before the edit carries the old value. */
+  const patches = new Map<string, { fields: Partial<SessionRow>; seq: number }>()
+  const patchRows = (rows: SessionRow[]) => patches.size === 0 ? rows : rows.map(row => {
+    const patch = patches.get(row.session_id)
+    return patch ? { ...row, ...patch.fields } : row
+  })
 
   const scopes = (): readonly string[] | null => deps.profiles ? deps.profiles() : [UNSCOPED]
   const scoped = (scope: string) => scope === UNSCOPED ? {} : { profile: scope }
@@ -139,7 +145,7 @@ export function createSessionsStore(deps: {
     const finished = finishedWhileAway(previousRunning, nextRunning, new Set(deps.attachedIds()))
     if (finished.length) setUnreadAway(current => new Set([...current, ...finished]))
     previousRunning = nextRunning
-    setLive(lists)
+    setLive(Object.fromEntries(Object.entries(lists).map(([key, rows]) => [key, patchRows(rows)])))
   }
   const refreshStatuses = async () => {
     if (statusPollMs <= 0) return
@@ -161,12 +167,13 @@ export function createSessionsStore(deps: {
       ])))
       if (seq !== feedSeq) return
       batch(() => {
+        for (const [sessionId, patch] of patches) if (patch.seq < seq) patches.delete(sessionId)
         const nextStored: Record<string, SessionRow[]> = {}
         const nextCursors: Record<string, string | null> = {}
         const nextLive: Record<string, SessionRow[]> = {}
         names.forEach((scope, index) => {
           const [storedResult, liveResult] = results[index]!
-          const storedRows = tag(scope, storedResult.sessions)
+          const storedRows = patchRows(tag(scope, storedResult.sessions))
           if (pagesLoaded.has(scope)) {
             // Older pages the user scrolled in stay; only the newest page is replaced.
             const fresh = new Set(storedRows.map(row => row.session_id))
@@ -201,7 +208,7 @@ export function createSessionsStore(deps: {
       setStored(current => {
         const rows = current[scope] ?? []
         const known = new Set(rows.map(row => row.session_id))
-        return { ...current, [scope]: [...rows, ...tag(scope, result.sessions).filter(row => !known.has(row.session_id))] }
+        return { ...current, [scope]: [...rows, ...patchRows(tag(scope, result.sessions)).filter(row => !known.has(row.session_id))] }
       })
       setCursors(current => ({ ...current, [scope]: result.next_cursor ?? null }))
       pagesLoaded.add(scope)
@@ -311,6 +318,7 @@ export function createSessionsStore(deps: {
       return next
     }),
     drop: sessionId => {
+      patches.delete(sessionId)
       setStored(current => withoutSession(current, sessionId))
       setLive(current => withoutSession(current, sessionId))
       setHidden(current => {
@@ -326,7 +334,10 @@ export function createSessionsStore(deps: {
       if (archived().has(sessionId)) setArchived(next => next.delete(sessionId))
     },
     patch: (sessionId, fields) => {
-      setStored(current => Object.fromEntries(Object.entries(current).map(([key, rows]) => [key, rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row)])))
+      patches.set(sessionId, { fields: { ...patches.get(sessionId)?.fields, ...fields }, seq: feedSeq })
+      const withFields = (lists: Readonly<Record<string, SessionRow[]>>) => Object.fromEntries(Object.entries(lists).map(([key, rows]) => [key, rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row)]))
+      setStored(withFields)
+      setLive(withFields)
       const record = archived().get(sessionId)
       if (record) setArchived(next => next.set(sessionId, { ...record, row: { ...record.row, ...fields } }))
     },
