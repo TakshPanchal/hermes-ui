@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T04:22:21Z",
+  "title": "Design System: Hermes UI",
+  "extensions": {
+    "colorMeta": {
+      "bg": { "role": "neutral", "displayName": "Canvas", "canonical": "var(--bg)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.235 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.925 0 0)", "oklch(0.995 0 0)"] },
+      "sidebar": { "role": "neutral", "displayName": "Lifted Sidebar", "canonical": "var(--sidebar)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.19 0 0)", "oklch(0.335 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.925 0 0)", "oklch(0.975 0 0)"] },
+      "surface": { "role": "neutral", "displayName": "Surface", "canonical": "var(--surface)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.29 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.925 0 0)", "oklch(0.955 0 0)"] },
+      "surface-2": { "role": "neutral", "displayName": "Raised Surface", "canonical": "var(--surface-2)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.335 0 0)", "oklch(0.4 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.88 0 0)", "oklch(0.925 0 0)"] },
+      "code": { "role": "neutral", "displayName": "Code Surface", "canonical": "var(--code)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.205 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.925 0 0)", "oklch(0.975 0 0)"] },
+      "field": { "role": "neutral", "displayName": "Field", "canonical": "var(--field)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.29 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.925 0 0)", "oklch(0.995 0 0)"] },
+      "field-border": { "role": "neutral", "displayName": "Field Border", "canonical": "var(--field-border)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.365 0 0)", "oklch(0.44 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.885 0 0)", "oklch(0.95 0 0)"] },
+      "border": { "role": "neutral", "displayName": "Structural Border", "canonical": "var(--border)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.365 0 0)", "oklch(0.44 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.885 0 0)", "oklch(0.95 0 0)"] },
+      "fg": { "role": "neutral", "displayName": "Primary Foreground", "canonical": "var(--fg)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.205 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.945 0 0)", "oklch(0.995 0 0)"] },
+      "fg-muted": { "role": "neutral", "displayName": "Surface Muted Foreground", "canonical": "var(--fg-muted)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.235 0 0)", "oklch(0.44 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.88 0 0)", "oklch(0.95 0 0)"] },
+      "fg-subtle": { "role": "neutral", "displayName": "Base and Sidebar Subtle Foreground", "canonical": "var(--fg-subtle)", "tonalRamp": ["oklch(0.15 0 0)", "oklch(0.235 0 0)", "oklch(0.365 0 0)", "oklch(0.54 0 0)", "oklch(0.64 0 0)", "oklch(0.77 0 0)", "oklch(0.88 0 0)", "oklch(0.95 0 0)"] },
+      "ink": { "role": "primary", "displayName": "Operator Ink", "canonical": "var(--ink)", "tonalRamp": ["oklch(0.12 0 0)", "oklch(0.17 0 0)", "oklch(0.3 0 0)", "oklch(0.5 0 0)", "oklch(0.7 0 0)", "oklch(0.85 0 0)", "oklch(0.94 0 0)", "oklch(0.985 0 0)"] },
+      "danger": { "role": "tertiary", "displayName": "Error Red", "canonical": "var(--danger)", "tonalRamp": ["oklch(0.22 0.07 25)", "oklch(0.34 0.12 25)", "oklch(0.46 0.17 25)", "oklch(0.58 0.19 25)", "oklch(0.70 0.17 25)", "oklch(0.8 0.12 25)", "oklch(0.9 0.06 25)", "oklch(0.97 0.015 25)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "New-thread Display", "purpose": "The focused question starting a new session." },
+      "title": { "displayName": "Operational Title", "purpose": "Thread, section, and card titles." },
+      "body": { "displayName": "Application Body", "purpose": "Default UI copy and controls." },
+      "prose": { "displayName": "Transcript Prose", "purpose": "Markdown replies and composer text." },
+      "mono": { "displayName": "Technical Mono", "purpose": "Paths, schedules, code, commands, and tool metadata." }
+    },
+    "shadows": [
+      { "name": "composer-float", "value": "0 2px 12px oklch(0 0 0 / 0.07)", "purpose": "The persistent composer floats above the transcript." },
+      { "name": "floating-surface", "value": "shadow-lg", "purpose": "Menus, palette, toasts, and reconnect notice only." }
+    ],
+    "motion": [
+      { "name": "state-transition", "value": "150ms", "purpose": "Hover reveals, disclosures, status transitions, and sidebar width changes." },
+      { "name": "reduced-motion", "value": "0.01ms", "purpose": "System reduced-motion preference minimizes animation and transition durations." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "768px", "purpose": "Sidebar becomes an overlay and the thread panel becomes full screen below this width." },
+      { "name": "large-panel", "value": "1024px", "purpose": "Desktop artifacts panel narrows from 360px to 300px at this width." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Quiet Row Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Sidebar, navigation, and row action with contrast-on-hover behavior.",
+      "html": "<button class=\"ds-btn-quiet\">Search <span>⌘K</span></button>",
+      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; gap: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); padding: 8px 10px; font: 400 14px/1.45 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-btn-quiet span { color: var(--fg-subtle); font-size: 12px; } .ds-btn-quiet:hover { background: var(--surface); } .ds-btn-quiet:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ink Action",
+      "kind": "button",
+      "refersTo": "button-ink",
+      "description": "Decisive send and primary approval action.",
+      "html": "<button class=\"ds-btn-ink\" aria-label=\"Send\">↑</button>",
+      "css": ".ds-btn-ink { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 0; border-radius: 9999px; background: var(--ink); color: var(--bg); font: 600 18px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: opacity 150ms; } .ds-btn-ink:hover { opacity: 0.86; } .ds-btn-ink:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } .ds-btn-ink:active { opacity: 0.72; }"
+    },
+    {
+      "name": "Pill Field",
+      "kind": "input",
+      "refersTo": "field-pill",
+      "description": "Composer-like editable field with a restrained light-mode border.",
+      "html": "<input class=\"ds-field-pill\" value=\"Message Hermes\" aria-label=\"Message Hermes\">",
+      "css": ".ds-field-pill { width: min(100%, 560px); border: 1px solid var(--field-border); border-radius: 28px; background: var(--field); color: var(--fg); padding: 12px 16px; font: 400 16px/1.75 ui-sans-serif, system-ui, sans-serif; outline: none; } .ds-field-pill::placeholder { color: var(--fg-muted); } .ds-field-pill:hover { border-color: var(--fg-subtle); } .ds-field-pill:focus-visible { border-color: var(--fg-subtle); }"
+    },
+    {
+      "name": "Needs You Badge",
+      "kind": "chip",
+      "refersTo": "needs-you",
+      "description": "Visible waiting state paired with elapsed time on an agent roster row.",
+      "html": "<span class=\"ds-needs-you\">Needs you · 4m</span>",
+      "css": ".ds-needs-you { display: inline-flex; align-items: center; border-radius: 9999px; background: var(--ink); color: var(--bg); padding: 1px 8px; font: 500 12px/1.45 ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Agent Roster Row",
+      "kind": "nav",
+      "refersTo": "roster-agent",
+      "description": "Expandable named-agent row with avatar, activity, and optional waiting badge.",
+      "html": "<button class=\"ds-agent-row\"><span class=\"ds-avatar\">H</span><span class=\"ds-agent-copy\"><strong>Hermes</strong><small>Working on migration</small></span><span class=\"ds-chevron\">⌄</span></button>",
+      "css": ".ds-agent-row { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); padding: 8px; text-align: left; font: 400 14px/1.45 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-avatar { display: inline-flex; width: 32px; height: 32px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 9999px; background: oklch(0.74 0.13 265); color: oklch(0.22 0.05 265); font-weight: 600; } .ds-agent-copy { min-width: 0; flex: 1; } .ds-agent-copy strong, .ds-agent-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-agent-copy small { color: var(--fg-muted); font-size: 13px; } .ds-chevron { color: var(--fg-subtle); } .ds-agent-row:hover { background: var(--surface); } .ds-agent-row:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Surface Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Bordered container for prompts, artifacts, subagents, and scheduled jobs.",
+      "html": "<article class=\"ds-surface-card\"><strong>Approval required</strong><p>Review the command and choose an action.</p></article>",
+      "css": ".ds-surface-card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--fg); padding: 16px; font: 400 14px/1.45 ui-sans-serif, system-ui, sans-serif; } .ds-surface-card strong { display: block; font-weight: 600; } .ds-surface-card p { margin: 8px 0 0; color: var(--fg-muted); } .ds-surface-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Thread Panel Tab",
+      "kind": "chip",
+      "refersTo": "panel-tab",
+      "description": "Pill tab switching between artifacts and subagents.",
+      "html": "<button class=\"ds-panel-tab\" aria-selected=\"true\">Artifacts <span>3</span></button>",
+      "css": ".ds-panel-tab { border: 0; border-radius: 9999px; background: var(--surface-2); color: var(--fg); padding: 6px 12px; font: 500 13px/1.45 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-panel-tab span { margin-left: 4px; color: var(--fg-muted); font-variant-numeric: tabular-nums; } .ds-panel-tab:hover { background: var(--surface); } .ds-panel-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Teammate Roster",
+    "overview": "Hermes UI is a quiet, keyboard-first operating surface for supervising several named agents. It plays the familiar desktop-agent workspace straight: neutral near-black or white panels, a softly lifted sidebar, modestly rounded controls, and an open reading column. Identity comes from each agent's avatar, never a product accent or decoration.\n\nThe sidebar is a live roster, not a project-grouped chat history. It says who needs the operator first, then lets that person expand into their sessions and per-profile archive. The centre stays sparse enough to read an agent's transcript, answer a prompt inline, and inspect artifacts or subagents without turning routine supervision into dashboard theater.",
+    "keyCharacteristics": [
+      "Neutral light and dark themes with contrast-led state.",
+      "Profile avatars are the only persistent colour.",
+      "Compact roster controls and a generous 768px reading column.",
+      "Keyboard paths, visible focus, and reduced motion are baseline behavior."
+    ],
+    "rules": [
+      { "name": "Avatar-Only Color Rule", "body": "Do not introduce a branded accent, decorative colour, or status rainbow; profile avatar imagery or its stable fallback disc carries identity, and red communicates errors only.", "section": "colors" },
+      { "name": "Contrast-First Attention Rule", "body": "A waiting agent uses the ink Needs you pill with elapsed time, a thread-level ink outline, or the collapsed-sidebar ink dot—not a new colour family.", "section": "colors" },
+      { "name": "Reading-Column Rule", "body": "Keep conversation and section content in the centred 768px maximum column; do not trade readable transcript measure for an expansive dashboard grid.", "section": "typography" },
+      { "name": "Float-Only Shadow Rule", "body": "Apply depth to transient or floating interaction surfaces, never to every roster row, transcript turn, or content card.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do put agents waiting on the operator before other profiles and show their elapsed wait in the visible roster.",
+      "Do preserve profile ownership: sessions expand under their agent and archives remain per profile.",
+      "Do use neutral planes, type weight, and `--ink` to express interaction state across both themes.",
+      "Do preserve keyboard access, visible focus, Escape dismissal, focus return, and reduced-motion behavior.",
+      "Do use the responsive overlay/sidebar and full-screen mobile panel patterns rather than squeezing desktop planes into a narrow viewport."
+    ],
+    "donts": [
+      "Don't restore project-grouped session navigation or present the app as a generic chat-history client.",
+      "Don't add gradients, glass, side-stripe accents, card grids, confirmation modals, or decorative status colours.",
+      "Don't use shadows as routine card decoration or introduce a shadow stack for transcript content.",
+      "Don't replace inline approval and clarify controls with a separate modal flow."
+    ]
+  }
+}
