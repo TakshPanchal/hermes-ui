@@ -292,4 +292,34 @@ describe('ThreadView', () => {
     expect(open).toHaveBeenCalledTimes(1)
     expect(leave).not.toHaveBeenCalled()
   })
+
+  it('closes for a new thread on the same agent when the open thread is deleted elsewhere, not while it first loads', async () => {
+    const openNew = vi.fn()
+    const pending = pendingThreadApp()
+    const [gone, setGone] = createSignal(false)
+    const get = pending.app.threads.get
+    const app = { ...pending.app, threads: { ...pending.app.threads, get: (id: string) => gone() ? undefined : get(id), profileOf: () => 'eng' }, ui: { ...shell.ui, openNew } } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+
+    await Promise.resolve()
+    expect(openNew).not.toHaveBeenCalled()
+    pending.resume()
+    await Promise.resolve()
+    expect(screen.getByText('History')).toBeTruthy()
+    expect(openNew).not.toHaveBeenCalled()
+
+    setGone(true)
+    expect(openNew).toHaveBeenCalledExactlyOnceWith(null, 'eng')
+  })
+
+  it('does not close when the view switches from a loaded thread to one still loading', async () => {
+    const openNew = vi.fn()
+    const [sessionId, setSessionId] = createSignal('s1')
+    const app = { ...shell, threads: { get: (id: string) => id === 's1' ? thread : undefined, open: () => new Promise<void>(() => undefined), leave: async () => undefined, markRead: vi.fn(), profileOf: () => undefined }, sessions: { row: () => undefined }, ui: { ...shell.ui, openNew } } as unknown as App
+    render(() => <AppContext.Provider value={app}><ThreadView sessionId={sessionId()} /></AppContext.Provider>)
+
+    setSessionId('s2')
+    await Promise.resolve()
+    expect(openNew).not.toHaveBeenCalled()
+  })
 })

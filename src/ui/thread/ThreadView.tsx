@@ -41,6 +41,13 @@ export function ThreadView(props: { sessionId: string }): JSX.Element {
       untrack(() => app.threads.markRead(id))
     })
   })
+  // A thread that vanishes after it loaded was deleted elsewhere: close it instead of leaving a blank pane on a dead route.
+  createEffect<{ id: string; profile: string | null } | undefined>(loaded => {
+    const id = props.sessionId
+    if (app.threads.get(id) !== undefined) return { id, profile: untrack(() => app.threads.profileOf(id)) ?? null }
+    if (loaded?.id === id) app.ui.openNew(null, loaded.profile)
+    return undefined
+  })
   createEffect(() => {
     const thread = app.threads.get(props.sessionId)
     if (!thread) return
