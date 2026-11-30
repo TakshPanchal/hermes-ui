@@ -37,7 +37,7 @@ export function Palette(): JSX.Element {
       skipFocusRestore = result.command.id === 'rename-thread' || result.command.id === 'switch-model'
       result.command.run()
     } else {
-      app.ui.openThread(result.row.session_id)
+      app.ui.openThread(result.row.session_id, result.row.profile ?? null)
     }
     close()
   }
@@ -110,7 +110,7 @@ export function Palette(): JSX.Element {
           aria-controls="palette-results"
           aria-expanded={app.ui.paletteOpen()}
           aria-activedescendant={activeOptionId()}
-          class="w-full bg-transparent px-5 py-4 text-[16px] outline-none placeholder:text-fg-subtle"
+          class="w-full bg-transparent px-5 py-4 text-[16px] outline-none placeholder:text-fg-muted"
           placeholder="Search commands and threads"
           value={query()}
           onInput={event => setQuery(event.currentTarget.value)}
@@ -130,7 +130,7 @@ export function Palette(): JSX.Element {
             onClick={() => run(result)}
           >
             <span class="min-w-0 truncate">{result.kind === 'command' ? result.command.label : result.row.title || 'Untitled thread'}</span>
-            <span class="min-w-0 shrink-0 truncate text-[12px] text-fg-subtle max-w-[45%]">{result.kind === 'command' ? result.command.detail ?? result.command.hint ?? result.command.disabled ?? '' : result.row.preview ?? ''}</span>
+            <span class="min-w-0 shrink-0 truncate text-[12px] text-fg-muted max-w-[45%]">{result.kind === 'command' ? result.command.detail ?? result.command.hint ?? result.command.disabled ?? '' : [app.profiles.list().length > 1 && result.row.profile ? app.profiles.get(result.row.profile)?.title ?? result.row.profile : null, result.row.preview].filter(Boolean).join(' · ')}</span>
           </button>}</For>
         </div>
         <Show when={results().length === 0 && searchSettled()}><div role="status" class="px-3 py-8 text-center text-fg-muted">No matching commands or threads</div></Show>

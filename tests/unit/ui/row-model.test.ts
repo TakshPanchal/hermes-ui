@@ -18,17 +18,17 @@ describe('rowModel', () => {
     expect(rowModel({
       row,
       thread: { ...idleThread, prompts: [{ kind: 'approval', promptId: 'p', executionGeneration: 0, choices: ['once'], command: 'rm -rf dist', description: null }] },
-      liveRunning: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: true,
+      liveRunning: false, liveWaiting: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: true,
     })).toEqual({ glyph: 'needs-you', age: 'now', detail: 'needs approval · rm -rf dist', shortcut: '⌘1', canDelete: true })
   })
 
   it('uses the live state before unread and disables deletion', () => {
-    expect(rowModel({ row, thread: undefined, liveRunning: true, unreadAway: true, index: 9, nowMs: 100_000, isMac: false }))
+    expect(rowModel({ row, thread: undefined, liveRunning: true, liveWaiting: false, unreadAway: true, index: 9, nowMs: 100_000, isMac: false }))
       .toEqual({ glyph: 'working', age: 'now', detail: 'working…', shortcut: null, canDelete: false })
   })
 
   it('gives no shortcut to rows outside the ⌘1–9 order', () => {
-    expect(rowModel({ row, thread: undefined, liveRunning: false, unreadAway: false, index: -1, nowMs: 100_000, isMac: true }).shortcut).toBeNull()
+    expect(rowModel({ row, thread: undefined, liveRunning: false, liveWaiting: false, unreadAway: false, index: -1, nowMs: 100_000, isMac: true }).shortcut).toBeNull()
   })
 
   it('uses an attached idle thread over a stale live running row', () => {
@@ -36,6 +36,7 @@ describe('rowModel', () => {
       row,
       thread: idleThread,
       liveRunning: true,
+      liveWaiting: false,
       unreadAway: false,
       index: 0,
       nowMs: 100_000,
@@ -44,8 +45,12 @@ describe('rowModel', () => {
   })
 
   it('shows errors before unread and unread when there is no error', () => {
-    expect(rowModel({ row, thread: { ...idleThread, error: 'failed', unread: true }, liveRunning: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('error')
-    expect(rowModel({ row, thread: { ...idleThread, unread: true }, liveRunning: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('unread')
-    expect(rowModel({ row, thread: undefined, liveRunning: false, unreadAway: true, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('unread')
+    expect(rowModel({ row, thread: { ...idleThread, error: 'failed', unread: true }, liveRunning: false, liveWaiting: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('error')
+    expect(rowModel({ row, thread: { ...idleThread, unread: true }, liveRunning: false, liveWaiting: false, unreadAway: false, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('unread')
+    expect(rowModel({ row, thread: undefined, liveRunning: false, liveWaiting: false, unreadAway: true, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('unread')
+  })
+
+  it('flags a thread the gateway reports waiting even when it is not open here', () => {
+    expect(rowModel({ row, thread: undefined, liveRunning: true, liveWaiting: true, unreadAway: false, index: 0, nowMs: 100_000, isMac: false }).glyph).toBe('needs-you')
   })
 })

@@ -7,7 +7,8 @@ import { addUserTurn, adoptResume, applyEvent, seedThread, threadStatus } from '
 import { planReplay, shouldStayAttached } from './replay'
 import type { ModelSelection, Prompt, QueuedSend, ThreadState, ThreadStatus, UserTurn } from './types'
 
-export interface CreateInput { cwd: string | null; model: ModelSelection | null; reasoning: string | null }
+/** `profile` null: the launch profile. */
+export interface CreateInput { cwd: string | null; model: ModelSelection | null; reasoning: string | null; profile: string | null }
 export interface SendInput { text: string; images: AttachedImage[] }
 export type ModelSwitchResult =
   | { status: 'applied' }
@@ -18,6 +19,8 @@ export interface ThreadsStore {
   status(sessionId: string): ThreadStatus | null
   running(sessionId: string): boolean | null
   attachedIds(): string[]
+  /** The profile a thread's requests name, once known. */
+  profileOf(sessionId: string): string | undefined
   open(sessionId: string): Promise<void>
   leave(sessionId: string): Promise<void>
   create(input: CreateInput): Promise<string>
@@ -46,6 +49,8 @@ export interface ThreadsStoreDeps {
   now?: () => number
   newId?: () => string
   isActive?: (sessionId: string) => boolean
+  /** The profile a thread belongs to, for threads this store did not create; undefined runs it in the launch profile. */
+  profileOf?: (sessionId: string) => string | undefined
   onSessionGone?: (sessionId: string) => void
   onTitle?: (sessionId: string, title: string) => void
   onTransition?: (sessionId: string, from: ThreadStatus, to: ThreadStatus) => void
@@ -65,6 +70,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   const temporaryAttachments = new Set<string>()
   const openedTemporaryAttachments = new Set<string>()
   const detachedSessions = new Set<string>()
+  const profiles = new Map<string, string>()
   let flushScheduled = false
   let replayInFlight: Promise<void> | null = null
   let replayRequested = false
@@ -99,6 +105,18 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   function status(sessionId: string): ThreadStatus | null { const state = threads[sessionId]; return state === undefined ? null : threadStatus(state) }
   function running(sessionId: string): boolean | null { return threads[sessionId]?.running ?? null }
   function attachedIds(): string[] { return Object.keys(threads).filter(sessionId => threads[sessionId] !== undefined) }
+  function profileOf(sessionId: string): string | undefined {
+    const known = profiles.get(sessionId)
+    if (known !== undefined) return known
+    const profile = deps.profileOf?.(sessionId)
+    if (profile !== undefined) profiles.set(sessionId, profile)
+    return profile
+  }
+  /** Spread into a request so it runs in the thread's profile. */
+  function scope(sessionId: string): { profile?: string } {
+    const profile = profileOf(sessionId)
+    return profile === undefined ? {} : { profile }
+  }
 
   async function open(sessionId: string): Promise<void> {
     await queueSessionWork(sessionId, async () => {
@@ -137,6 +155,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   async function create(input: CreateInput): Promise<string> {
     const requestId = newId()
     const snapshot = await call(() => deps.client.request('session.create', createParams(input, requestId, deps.version)), undefined)
+    if (input.profile !== null) profiles.set(snapshot.session_id, input.profile)
     setThreads(snapshot.session_id, seedThread(snapshot))
     submittedHere.add(snapshot.session_id)
     return snapshot.session_id
@@ -169,13 +188,13 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   async function interrupt(sessionId: string): Promise<void> {
-    await fenced(sessionId, state => deps.client.request('session.interrupt', { session_id: sessionId, execution_generation: state.executionGeneration }))
+    await fenced(sessionId, state => deps.client.request('session.interrupt', { ...scope(sessionId), session_id: sessionId, execution_generation: state.executionGeneration }))
   }
 
   async function respondApproval(sessionId: string, promptId: string, choice: string): Promise<void> {
     await respond(sessionId, promptId, prompt => {
       if (prompt.kind !== 'approval') throw new Error(`Approval prompt not found: ${promptId}`)
-      return deps.client.request('approval.respond', { session_id: sessionId, execution_generation: prompt.executionGeneration, prompt_id: promptId, choice })
+      return deps.client.request('approval.respond', { ...scope(sessionId), session_id: sessionId, execution_generation: prompt.executionGeneration, prompt_id: promptId, choice })
     })
   }
 
@@ -249,6 +268,8 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
       applyMutationReceipt(sessionId, result, {})
       const child = isRecord(result) ? result.branched_session_id : undefined
       if (typeof child !== 'string' || child === '') throw new Error('Hermes did not return the new thread')
+      const profile = profileOf(sessionId)
+      if (profile !== undefined) profiles.set(child, profile)
       branched = { sessionId: child, text }
     }, threads[sessionId])
     return branched!
@@ -335,7 +356,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
       try {
         const state = threads[sessionId]
         if (state === undefined) return
-        const result = await call(() => deps.client.request('session.events.since', { session_id: sessionId, last_sequence: state.lastSequence, replay_epoch: state.replayEpoch }), sessionId)
+        const result = await call(() => deps.client.request('session.events.since', { ...scope(sessionId), session_id: sessionId, last_sequence: state.lastSequence, replay_epoch: state.replayEpoch }), sessionId)
         if (threads[sessionId] === undefined) return
         const plan = planReplay(state, result)
         if (plan.kind === 'full-resume') {
@@ -355,7 +376,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   async function fullResume(sessionId: string): Promise<void> {
-    const snapshot = await call(() => deps.client.request('session.resume', { session_id: sessionId, display_projection: true }), sessionId)
+    const snapshot = await call(() => deps.client.request('session.resume', { ...scope(sessionId), session_id: sessionId, display_projection: true }), sessionId)
     const pending = drainPending(sessionId)
     const current = threads[sessionId]
     if (current === undefined) return
@@ -381,7 +402,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
   }
 
   async function resumeIntoStore(sessionId: string, omitMessages: boolean, seedIfMissing = false): Promise<void> {
-    const snapshot = await call(() => deps.client.request('session.resume', omitMessages ? { session_id: sessionId, omit_messages: true } : { session_id: sessionId, display_projection: true }), sessionId)
+    const snapshot = await call(() => deps.client.request('session.resume', omitMessages ? { ...scope(sessionId), session_id: sessionId, omit_messages: true } : { ...scope(sessionId), session_id: sessionId, display_projection: true }), sessionId)
     drainPending(sessionId)
     const previous = threads[sessionId]
     if (omitMessages && previous === undefined && !seedIfMissing) return
@@ -412,8 +433,8 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     sends.set(send.submissionId, send)
     inFlightSends.set(sessionId, sends)
     const params = send.images.length === 0
-      ? { session_id: sessionId, text: send.text, submission_id: send.submissionId }
-      : { session_id: sessionId, text: send.text, submission_id: send.submissionId, attachments: send.images.map(image => ({ path: image.path, mime: image.mime })) }
+      ? { ...scope(sessionId), session_id: sessionId, text: send.text, submission_id: send.submissionId }
+      : { ...scope(sessionId), session_id: sessionId, text: send.text, submission_id: send.submissionId, attachments: send.images.map(image => ({ path: image.path, mime: image.mime })) }
     try {
       await call(() => deps.client.request('prompt.submit', params), sessionId)
     } finally {
@@ -561,7 +582,7 @@ export function createThreadsStore(deps: ThreadsStoreDeps): ThreadsStore {
     return state
   }
 
-  return { get, status, running, attachedIds, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, archive, remove, setModel, setReasoning, branch, rewind, markRead, dispose }
+  return { get, status, running, attachedIds, profileOf, open, leave, create, send, retry, interrupt, respondApproval, respondClarify, rename, archive, remove, setModel, setReasoning, branch, rewind, markRead, dispose }
 }
 
 /** Once per frame while the tab is visible. A hidden tab gets no frames, so a timer runs the callback
@@ -583,6 +604,7 @@ function createParams(input: CreateInput, requestId: string, version: string) {
     source: 'gui'
     request_id: string
     client: { name: string; version: string; kind: 'gui' }
+    profile?: string
     cwd?: string
     model?: string
     provider?: string
@@ -592,6 +614,7 @@ function createParams(input: CreateInput, requestId: string, version: string) {
     request_id: requestId,
     client: { name: 'hermes-ui', version, kind: 'gui' },
   }
+  if (input.profile !== null) params.profile = input.profile
   if (input.cwd !== null) params.cwd = input.cwd
   if (input.model !== null) {
     params.model = input.model.model

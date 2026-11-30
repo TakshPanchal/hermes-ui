@@ -22,7 +22,8 @@ function row(sessionId: string, title = sessionId): SessionRow {
 function app(): App {
   return {
     client: {} as App['client'],
-    threads: { get: (id: string) => id === 'running' ? { running: true } : { running: false } } as unknown as App['threads'],
+    threads: { get: (id: string) => id === 'running' ? { running: true } : { running: false }, profileOf: () => undefined } as unknown as App['threads'],
+    profiles: { list: () => [], get: () => undefined, defaultName: () => 'default' } as unknown as App['profiles'],
     sessions: {
       groups: () => [{ key: '/work/a', cwd: '/work/a', label: 'a', newest: 2, rows: [{ session_id: 'newest' }, { session_id: 'older' }] }],
       rows: () => [],
@@ -32,7 +33,7 @@ function app(): App {
     models: {} as App['models'],
     connection: {} as App['connection'],
     ui: {
-      view: () => ({ kind: 'thread' as const, sessionId: 'running' }),
+      view: () => ({ kind: 'thread' as const, sessionId: 'running', profile: null }),
       openNew: vi.fn(),
       openThread: vi.fn(),
       setTheme: vi.fn(),
@@ -49,12 +50,14 @@ function paletteApp(search: App['sessions']['search'], activeId?: string) {
   return {
     app: {
       client: {} as App['client'],
-      threads: { get: () => ({ running: false }) } as unknown as App['threads'],
+      threads: { get: () => ({ running: false }), profileOf: () => undefined } as unknown as App['threads'],
+      profiles: { list: () => [], get: () => undefined, defaultName: () => 'default' } as unknown as App['profiles'],
       sessions: { rows: () => [row('local', 'Local thread')], groups: () => [], isRunning: () => false, isArchived: () => false, search } as unknown as App['sessions'],
       models: {} as App['models'],
       connection: {} as App['connection'],
       ui: {
-        view: () => activeId ? { kind: 'thread' as const, sessionId: activeId } : { kind: 'new' as const, cwd: null },
+        view: () => activeId ? { kind: 'thread' as const, sessionId: activeId, profile: null } : { kind: 'new' as const, cwd: null, profile: null },
+        openSection: vi.fn(),
         openNew: vi.fn(),
         openThread,
         setTheme: vi.fn(),
@@ -68,10 +71,15 @@ function paletteApp(search: App['sessions']['search'], activeId?: string) {
         setDraft: vi.fn(),
         clearDraft: vi.fn(),
         sidebarCollapsed: () => false,
-        collapsedGroups: () => new Set<string>(),
-        toggleGroup: vi.fn(),
+        sidebarOverlay: () => false,
+        expandedProfiles: () => null,
+        setExpandedProfiles: vi.fn(),
+        showsAll: () => false,
+        toggleShowAll: vi.fn(),
         archiveOpen: () => false,
         toggleArchive: vi.fn(),
+        panel: () => null,
+        setPanel: vi.fn(),
       },
       attention: {} as App['attention'],
     } as App,

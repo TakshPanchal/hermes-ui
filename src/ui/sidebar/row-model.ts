@@ -20,6 +20,8 @@ export function rowModel(input: {
   row: SessionRow
   thread: ThreadState | undefined
   liveRunning: boolean
+  /** The gateway reports the thread waiting on an answer; covers threads not open here. */
+  liveWaiting: boolean
   unreadAway: boolean
   index: number
   nowMs: number
@@ -27,7 +29,7 @@ export function rowModel(input: {
 }): RowModel {
   const status = input.thread ? threadStatus(input.thread) : null
   const running = input.thread ? input.thread.running : input.liveRunning
-  const glyph: Glyph = status === 'needs-you'
+  const glyph: Glyph = status === 'needs-you' || input.liveWaiting
     ? 'needs-you'
     : status === 'working' || running
       ? 'working'

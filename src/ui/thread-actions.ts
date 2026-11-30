@@ -9,13 +9,15 @@ function message(error: unknown, fallback: string): string {
 export async function branchThread(app: App, sessionId: string, opts: { userTurnId?: string; title?: string } = {}): Promise<void> {
   try {
     const parent = app.sessions.row(sessionId)
+    const profile = app.threads.profileOf(sessionId)
     const result = await app.threads.branch(sessionId, opts)
     app.sessions.insert({
       session_id: result.sessionId, id: result.sessionId, title: opts.title?.trim() || (parent?.title ? `${parent.title} (branch)` : 'Branched thread'),
       source: 'gui', started_at: Math.floor(Date.now() / 1000), message_count: 0, running: false, cwd: parent?.cwd ?? null, model: parent?.model ?? null,
+      ...(profile === undefined ? {} : { profile }),
     })
     if (result.text !== null) app.ui.setDraft(result.sessionId, result.text)
-    app.ui.openThread(result.sessionId)
+    app.ui.openThread(result.sessionId, profile ?? null)
     void app.sessions.refresh().catch(() => undefined)
   } catch (error) {
     toasts.error(message(error, 'Could not branch this thread'))

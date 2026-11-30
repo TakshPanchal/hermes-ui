@@ -1,7 +1,8 @@
-import { For, type JSX } from 'solid-js'
+import type { JSX } from 'solid-js'
 import { useApp } from '../../app-context'
 import { IS_MAC } from '../../lib/keys'
 import type { SessionRow } from '../../state/types'
+import { Keyed } from '../Keyed'
 import { toasts } from '../toasts'
 import { branchThread } from '../thread-actions'
 import { setThreadArchived } from './archive'
@@ -17,33 +18,35 @@ export function ThreadList(props: { rows: SessionRow[]; order: string[]; showSho
   }
 
   return <div class="flex flex-col gap-0.5">
-    <For each={props.rows}>{row => {
+    <Keyed each={props.rows} by={row => row.session_id}>{row => {
+      const id = row().session_id
       const model = () => rowModel({
-        row,
-        thread: app.threads.get(row.session_id),
-        liveRunning: app.sessions.isRunning(row.session_id),
-        unreadAway: app.sessions.isUnreadAway(row.session_id),
-        index: props.order.indexOf(row.session_id),
+        row: row(),
+        thread: app.threads.get(id),
+        liveRunning: app.sessions.isRunning(id),
+        liveWaiting: app.sessions.liveStatus(id) === 'waiting',
+        unreadAway: app.sessions.isUnreadAway(id),
+        index: props.order.indexOf(id),
         nowMs: app.sessions.now(),
         isMac: IS_MAC,
       })
       return <ThreadRow
-        row={row}
+        row={row()}
         model={model()}
-        active={isActive(row.session_id)}
+        active={isActive(id)}
         showShortcut={props.showShortcut}
-        archived={app.sessions.isArchived(row.session_id)}
+        archived={app.sessions.isArchived(id)}
         onOpen={() => {
-          app.sessions.clearUnreadAway(row.session_id)
-          app.ui.openThread(row.session_id)
+          app.sessions.clearUnreadAway(id)
+          app.ui.openThread(id, row().profile ?? null)
         }}
         onRename={title => {
-          void app.threads.rename(row.session_id, title).catch((error: unknown) => toasts.error(error instanceof Error ? error.message : 'Could not rename thread'))
+          void app.threads.rename(id, title).catch((error: unknown) => toasts.error(error instanceof Error ? error.message : 'Could not rename thread'))
         }}
-        onArchive={archived => setThreadArchived(app, row.session_id, archived)}
-        onBranch={() => void branchThread(app, row.session_id)}
-        onDelete={() => props.onDelete(row.session_id)}
+        onArchive={archived => setThreadArchived(app, id, archived)}
+        onBranch={() => void branchThread(app, id)}
+        onDelete={() => props.onDelete(id)}
       />
-    }}</For>
+    }}</Keyed>
   </div>
 }

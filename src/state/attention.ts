@@ -21,7 +21,7 @@ export interface Attention {
 
 export function createAttention(deps: {
   threads: Pick<ThreadsStore, 'attachedIds' | 'status' | 'get'>
-  sessions: Pick<SessionsStore, 'rows' | 'isUnreadAway'>
+  sessions: Pick<SessionsStore, 'rows' | 'isUnreadAway' | 'liveStatus'>
   titleOf: (sessionId: string) => string
   doc?: Document
   notify?: (title: string, body: string) => void
@@ -51,7 +51,7 @@ export function createAttention(deps: {
     const count = createMemo(() => {
       const attached = new Set(deps.threads.attachedIds())
       const actionableAttached = [...attached].filter(id => deps.threads.status(id) === 'needs-you' || deps.threads.get(id)?.unread).length
-      const away = deps.sessions.rows().filter(row => !attached.has(row.session_id) && deps.sessions.isUnreadAway(row.session_id)).length
+      const away = deps.sessions.rows().filter(row => !attached.has(row.session_id) && (deps.sessions.isUnreadAway(row.session_id) || deps.sessions.liveStatus(row.session_id) === 'waiting')).length
       return actionableAttached + away
     })
     createEffect(() => {

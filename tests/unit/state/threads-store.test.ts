@@ -186,7 +186,7 @@ describe('threads store', () => {
     client.replies.set('session.create', snapshot())
     const store = createThreadsStore({ client, version: '1', newId: () => 'request-1', scheduleFlush: callback => callback() })
 
-    await store.create({ cwd: null, model: { model: 'fast', provider: 'one' }, reasoning: null })
+    await store.create({ cwd: null, model: { model: 'fast', provider: 'one' }, reasoning: null, profile: null })
 
     expect(client.calls).toContainEqual({
       method: 'session.create',
@@ -198,6 +198,20 @@ describe('threads store', () => {
         provider: 'one',
       },
     })
+  })
+
+  it('runs a thread in the profile it was created in or listed under', async () => {
+    const client = new FakeClient()
+    client.replies.set('session.create', snapshot())
+    client.replies.set('session.resume', snapshot())
+    const created = createThreadsStore({ client, version: '1', newId: () => 'request-1', scheduleFlush: callback => callback() })
+    const id = await created.create({ cwd: null, model: null, reasoning: null, profile: 'eng' })
+    expect(client.calls.find(call => call.method === 'session.create')?.params).toMatchObject({ profile: 'eng' })
+    expect(created.profileOf(id)).toBe('eng')
+
+    const listed = createThreadsStore({ client, version: '1', profileOf: sessionId => sessionId === 's1' ? 'ops' : undefined, scheduleFlush: callback => callback() })
+    await listed.open('s1')
+    expect(client.calls.filter(call => call.method === 'session.resume').at(-1)?.params).toMatchObject({ session_id: 's1', profile: 'ops' })
   })
 
   it('replays then reattaches after reconnect, and fully resumes when replay says a snapshot is required', async () => {

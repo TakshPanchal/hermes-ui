@@ -51,12 +51,13 @@ function makeApp(opts: Options = {}) {
   const value: App = {
     client: { request: opts.request ?? vi.fn() } as unknown as App['client'],
     threads: {
-      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning, branch,
+      get: () => opts.current ?? thread(), send, create, interrupt, setModel, setReasoning, branch, profileOf: () => undefined,
       open: vi.fn().mockResolvedValue(undefined), leave: vi.fn().mockResolvedValue(undefined), markRead: vi.fn(),
     } as unknown as App['threads'],
     sessions: { insert, refresh, row: () => undefined, recentCwds: () => opts.recentCwds ?? [] } as unknown as App['sessions'],
+    profiles: { list: () => [], get: () => undefined, defaultName: () => 'default', avatar: () => null } as unknown as App['profiles'],
     models: { choices: () => opts.choices ?? [], defaultSelection: opts.defaultSelection ?? (() => null), result: opts.result ?? (() => undefined) } as App['models'],
-    connection: {} as App['connection'], ui: { openThread, openPalette, draftFor: (id: string) => drafts.get(id), clearDraft: (id: string) => void drafts.delete(id), setDraft: vi.fn() } as unknown as App['ui'], attention: {} as App['attention'],
+    connection: {} as App['connection'], ui: { openThread, openPalette, draftFor: (id: string) => drafts.get(id), clearDraft: (id: string) => void drafts.delete(id), setDraft: vi.fn(), panel: () => null, setPanel: vi.fn() } as unknown as App['ui'], attention: {} as App['attention'],
   }
   return { value, send, create, interrupt, setModel, setReasoning, insert, openThread, openPalette, branch }
 }
@@ -126,7 +127,7 @@ describe('Composer', () => {
     await type('/resume nfc review')
     await type('/fork Other approach')
     await type('/rewind')
-    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('child'))
+    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('child', null))
     window.removeEventListener('hermes-ui:rewind', onRewind)
 
     expect(setup.openPalette.mock.calls).toEqual([[], ['nfc review']])
@@ -186,22 +187,33 @@ describe('Composer', () => {
   it('creates, inserts, uploads, sends, and opens a new thread once', async () => {
     const request = vi.fn().mockResolvedValue({ attached: true, path: '/tmp/image.png', mime: 'image/png', name: 'image.png' })
     const setup = makeApp({ request, defaultSelection: () => ({ model: choice.model, provider: choice.provider }) })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd="/repo" /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd="/repo" profile="default" /></AppContext.Provider>)
     const input = result.getByTestId('composer-input') as HTMLTextAreaElement
 
     await fireEvent.input(input, { target: { value: 'new message' } })
     await fireEvent.change(imageInput(result.container), { target: { files: [new File(['image'], 'image.png', { type: 'image/png' })] } })
     await fireEvent.keyDown(input, { key: 'Enter' })
-    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('new-session'))
-    expect(setup.create).toHaveBeenCalledWith({ cwd: '/repo', model: { model: choice.model, provider: choice.provider }, reasoning: null })
+    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('new-session', 'default'))
+    expect(setup.create).toHaveBeenCalledWith({ cwd: '/repo', model: { model: choice.model, provider: choice.provider }, reasoning: null, profile: 'default' })
     expect(setup.insert).toHaveBeenCalledOnce()
     expect(setup.send).toHaveBeenCalledWith('new-session', expect.objectContaining({ text: 'new message' }))
+  })
+
+  it('leaves another agent on its own configured model unless the user picks one', async () => {
+    const setup = makeApp({ defaultSelection: () => ({ model: choice.model, provider: choice.provider }) })
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} profile="eng" /></AppContext.Provider>)
+    const input = result.getByTestId('composer-input') as HTMLTextAreaElement
+
+    await fireEvent.input(input, { target: { value: 'hello' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(setup.openThread).toHaveBeenCalledWith('new-session', 'eng'))
+    expect(setup.create).toHaveBeenCalledWith({ cwd: null, model: null, reasoning: null, profile: 'eng' })
   })
 
   it('prevents rapid new-thread creates and retains text typed during send', async () => {
     const created = deferred<string>()
     const setup = makeApp({ create: vi.fn(() => created.promise) })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} profile="default" /></AppContext.Provider>)
     const input = result.getByTestId('composer-input') as HTMLTextAreaElement
 
     await fireEvent.input(input, { target: { value: 'first' } })
@@ -231,7 +243,7 @@ describe('Composer', () => {
   it('stops the new-mode upload loop at the first failure and reuses its session after retry', async () => {
     const request = vi.fn().mockRejectedValueOnce(new Error('refused')).mockResolvedValue({ attached: true, path: '/tmp/image.png', mime: 'image/png', name: 'image.png' })
     const setup = makeApp({ request })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} profile="default" /></AppContext.Provider>)
     const input = result.getByTestId('composer-input') as HTMLTextAreaElement
 
     await fireEvent.change(imageInput(result.container), { target: { files: [new File(['one'], 'one.png', { type: 'image/png' }), new File(['two'], 'two.png', { type: 'image/png' })] } })
@@ -266,7 +278,7 @@ describe('Composer', () => {
   it('uses a default model that becomes available after mount', async () => {
     const [defaultSelection, setDefaultSelection] = createSignal<{ model: string; provider: string } | null>(null)
     const setup = makeApp({ choices: [choice], defaultSelection })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} profile="default" /></AppContext.Provider>)
 
     setDefaultSelection({ model: choice.model, provider: choice.provider })
     await waitFor(() => expect(result.getByRole('button', { name: /model.*model-one/i })).toBeTruthy())
@@ -343,7 +355,7 @@ describe('Composer', () => {
     const created = deferred<string>()
     const error = vi.spyOn(toasts, 'error').mockImplementation(() => undefined)
     const setup = makeApp({ create: vi.fn(() => created.promise) })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd="/repo" /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd="/repo" profile="default" /></AppContext.Provider>)
 
     await fireEvent.input(result.getByTestId('composer-input'), { target: { value: 'message' } })
     await fireEvent.keyDown(result.getByTestId('composer-input'), { key: 'Enter' })
@@ -358,7 +370,7 @@ describe('Composer', () => {
 
   it('lists recent cwds and sends the typed new-thread path', async () => {
     const setup = makeApp({ recentCwds: ['/work/recent'] })
-    const result = render(() => <AppContext.Provider value={setup.value}><NewThread cwd={null} /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><NewThread cwd={null} profile="default" /></AppContext.Provider>)
 
     await fireEvent.click(result.getByRole('button', { name: 'recent' }))
     const path = result.getByLabelText('Project path') as HTMLInputElement
@@ -374,7 +386,7 @@ describe('Composer', () => {
     const error = vi.spyOn(toasts, 'error').mockImplementation(() => undefined)
     const setup = makeApp({ request: vi.fn(() => upload.promise) })
     const [key, setKey] = createSignal('a')
-    const result = render(() => <AppContext.Provider value={setup.value}><Show when={key() === 'a'} fallback={<Composer mode="new" cwd="/repo/b" />}><Composer mode="new" cwd="/repo/a" /></Show></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Show when={key() === 'a'} fallback={<Composer mode="new" cwd="/repo/b" profile="default" />}><Composer mode="new" cwd="/repo/a" profile="default" /></Show></AppContext.Provider>)
 
     await fireEvent.input(result.getByTestId('composer-input'), { target: { value: 'from A' } })
     await fireEvent.change(imageInput(result.container), { target: { files: [new File(['image'], 'image.png', { type: 'image/png' })] } })
@@ -484,7 +496,7 @@ describe('Composer', () => {
   it('restores sent text above later typing when a new-thread upload fails', async () => {
     const upload = deferred<{ attached: boolean; path: string; mime: string; name: string }>()
     const setup = makeApp({ request: vi.fn(() => upload.promise) })
-    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} /></AppContext.Provider>)
+    const result = render(() => <AppContext.Provider value={setup.value}><Composer mode="new" cwd={null} profile="default" /></AppContext.Provider>)
     const input = result.getByTestId('composer-input') as HTMLTextAreaElement
 
     await fireEvent.input(input, { target: { value: 'first' } })

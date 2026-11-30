@@ -3,10 +3,10 @@ import type { ControlEventMap } from './control-events'
 
 export const GATEWAY_PROTOCOL = 'hermes-gateway-v1'
 
-/** Canonical methods, plus the two verified-live methods the canonical map lacks, plus the heartbeat
+/** Canonical methods, plus the verified-live legacy methods the canonical map lacks, plus the heartbeat
  *  the WS loop answers itself (tui_gateway/ws.py:716 → {ok: true}). */
 export type Methods = CanonicalRpcMethods &
-  Pick<RpcMethods, 'client.capabilities' | 'model.options'> & {
+  Pick<RpcMethods, 'client.capabilities' | 'model.options' | 'session.active_list' | 'subagent.list' | 'cron.manage' | 'profiles.get_asset' | 'skills.manage'> & {
     'gateway.ping': { params: Record<string, never>; result: { ok: boolean } }
   }
 export type MethodName = keyof Methods

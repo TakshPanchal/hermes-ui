@@ -1,15 +1,21 @@
 import { batch, createMemo, createSignal, getOwner, onCleanup } from 'solid-js'
 import { DisconnectedError, RpcError, TimeoutError, type GatewayClientLike } from '../gateway/client'
+import type { LiveSessionStatus } from '../gateway/contract'
 import { readStorage, resolveStorage, writeStorage } from '../lib/storage'
 import type { SessionRow } from './types'
 import { finishedWhileAway, groupByCwd, mergeFeeds, normalizeCwd, rankLocal, rowActivity, splitArchive, type ProjectGroup } from './sessions'
 
+export interface ProfileSessions { active: SessionRow[]; archive: SessionRow[] }
+
 export interface SessionsStore {
+  /** Every listed thread, newest first. With profiles, each row carries the `profile` it was listed under. */
   rows(): SessionRow[]
   /** Projects of the threads outside the Archive. */
   groups(): ProjectGroup[]
-  /** The sidebar's Archive, newest first: threads archived here and threads idle past ARCHIVE_AFTER_MS. */
+  /** The Archive, newest first: threads archived here and threads idle past ARCHIVE_AFTER_MS. */
   archive(): SessionRow[]
+  /** One profile's threads, split into active and Archive the same way. */
+  ofProfile(profile: string): ProfileSessions
   /** Whether the thread was archived from this browser. The gateway lists archived threads nowhere, so only these are known. */
   isArchived(sessionId: string): boolean
   /** Moves a thread to the Archive ahead of the gateway; settleArchived marks the gateway's confirmation. */
@@ -21,10 +27,13 @@ export interface SessionsStore {
   hydrated(): boolean
   row(sessionId: string): SessionRow | undefined
   isRunning(sessionId: string): boolean
+  /** What a thread running in the gateway is doing, `waiting` while it asks someone for an answer; null when it is not running there. */
+  liveStatus(sessionId: string): LiveSessionStatus | null
   isUnreadAway(sessionId: string): boolean
   clearUnreadAway(sessionId: string): void
-  hasMore(): boolean
-  loadMore(): Promise<void>
+  /** Whether older threads remain to load: for one profile, or for any. */
+  hasMore(profile?: string): boolean
+  loadMore(profile?: string): Promise<void>
   refresh(): Promise<void>
   search(query: string): Promise<SessionRow[]>
   hide(sessionId: string): void
@@ -32,26 +41,38 @@ export interface SessionsStore {
   drop(sessionId: string): void
   patch(sessionId: string, fields: Partial<SessionRow>): void
   insert(row: SessionRow): void
-  recentCwds(limit: number): string[]
+  recentCwds(limit: number, profile?: string): string[]
   loadError(): boolean
   dispose(): void
 }
+
+/** The one feed of a store that lists without naming a profile. */
+const UNSCOPED = ''
+const EMPTY: ProfileSessions = { active: [], archive: [] }
 
 export function createSessionsStore(deps: {
   client: GatewayClientLike
   attachedIds: () => string[]
   threadRunning?: (sessionId: string) => boolean | null
+  /** Profiles to list, each with its own request; null until they are known. Omitted: one feed that names no profile. */
+  profiles?: () => readonly string[] | null
+  /** Profile of rows listed before rows carried one (old Archive records). */
+  defaultProfile?: () => string
   /** Defaults to 0 because unscoped sessions.changed events refresh every connection. */
   pollMs?: number
+  /** Polls `session.active_list` this often while visible, for threads waiting on someone; 0 or omitted: never. */
+  statusPollMs?: number
   isVisible?: () => boolean
   storage?: Storage
   now?: () => number
 }): SessionsStore {
   const pollMs = deps.pollMs ?? 0
+  const statusPollMs = deps.statusPollMs ?? 0
   const isVisible = deps.isVisible ?? (() => document.visibilityState === 'visible')
-  const [stored, setStored] = createSignal<SessionRow[]>([])
-  const [live, setLive] = createSignal<SessionRow[]>([])
-  const [cursor, setCursor] = createSignal<string | null>(null)
+  const [stored, setStored] = createSignal<Readonly<Record<string, SessionRow[]>>>({})
+  const [live, setLive] = createSignal<Readonly<Record<string, SessionRow[]>>>({})
+  const [cursors, setCursors] = createSignal<Readonly<Record<string, string | null>>>({})
+  const [statuses, setStatuses] = createSignal<ReadonlyMap<string, LiveSessionStatus>>(new Map())
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set())
   const [hydrated, setHydrated] = createSignal(false)
   const [unreadAway, setUnreadAway] = createSignal<ReadonlySet<string>>(new Set())
@@ -61,11 +82,16 @@ export function createSessionsStore(deps: {
   const [now, setNow] = createSignal(clock())
   const [archived, setArchivedRecords] = createSignal(readArchived(storage))
   let previousRunning = new Set<string>()
-  let loadingMore = false
-  let pagesLoaded = false
+  const loadingMore = new Set<string>()
+  const pagesLoaded = new Set<string>()
   let feedSeq = 0
   let liveSeq = 0
+  let statusSeq = 0
 
+  const scopes = (): readonly string[] | null => deps.profiles ? deps.profiles() : [UNSCOPED]
+  const scoped = (scope: string) => scope === UNSCOPED ? {} : { profile: scope }
+  const tag = (scope: string, rows: SessionRow[]) => scope === UNSCOPED ? rows : rows.map(row => ({ ...row, profile: scope }))
+  const listRows = (lists: Readonly<Record<string, SessionRow[]>>) => Object.values(lists).flat()
   const setArchived = (update: (records: Map<string, ArchivedRecord>) => void) => {
     const next = new Map(archived())
     update(next)
@@ -73,7 +99,10 @@ export function createSessionsStore(deps: {
     writeStorage(storage, ARCHIVED_KEY, JSON.stringify([...next.values()]))
   }
   const merged = createMemo(() => {
-    const feed = mergeFeeds(stored(), live())
+    const storedLists = stored()
+    const liveLists = live()
+    const keys = new Set([...Object.keys(storedLists), ...Object.keys(liveLists)])
+    const feed = [...keys].flatMap(key => mergeFeeds(storedLists[key] ?? [], liveLists[key] ?? [])).sort((a, b) => rowActivity(b) - rowActivity(a))
     const listed = new Set(feed.map(row => row.session_id))
     const unlisted = [...archived().values()].map(record => record.row).filter(row => !listed.has(row.session_id))
     const rows = unlisted.length ? [...feed, ...unlisted].sort((a, b) => rowActivity(b) - rowActivity(a)) : feed
@@ -84,6 +113,18 @@ export function createSessionsStore(deps: {
     equals: (previous, next) => sameRows(previous.active, next.active) && sameRows(previous.archive, next.archive),
   })
   const groups = createMemo(() => groupByCwd(split().active))
+  const byProfile = createMemo(() => {
+    const profiles = new Map<string, ProfileSessions>()
+    const bucket = (row: SessionRow) => {
+      const key = row.profile ?? deps.defaultProfile?.() ?? UNSCOPED
+      let sessions = profiles.get(key)
+      if (!sessions) profiles.set(key, sessions = { active: [], archive: [] })
+      return sessions
+    }
+    for (const row of split().active) bucket(row).active.push(row)
+    for (const row of split().archive) bucket(row).archive.push(row)
+    return profiles
+  })
   /** A thread archived here that a listing made after the archive shows again was unarchived elsewhere. */
   const forgetRestored = (requestedAt: number, rows: SessionRow[]) => {
     const records = archived()
@@ -93,65 +134,87 @@ export function createSessionsStore(deps: {
     })
     if (restored.length) setArchived(next => { for (const row of restored) next.delete(row.session_id) })
   }
-  const updateLive = (rows: SessionRow[]) => {
-    const nextRunning = new Set(rows.filter(row => row.running).map(row => row.session_id))
+  const updateLive = (lists: Readonly<Record<string, SessionRow[]>>) => {
+    const nextRunning = new Set(listRows(lists).filter(row => row.running).map(row => row.session_id))
     const finished = finishedWhileAway(previousRunning, nextRunning, new Set(deps.attachedIds()))
     if (finished.length) setUnreadAway(current => new Set([...current, ...finished]))
     previousRunning = nextRunning
-    setLive(rows)
+    setLive(lists)
+  }
+  const refreshStatuses = async () => {
+    if (statusPollMs <= 0) return
+    const seq = ++statusSeq
+    const result = await deps.client.request('session.active_list', {})
+    if (seq === statusSeq) setStatuses(new Map(result.sessions.map(item => [item.session_key, item.status])))
   }
   const refresh = async () => {
+    const names = scopes()
+    if (!names) return
     const seq = ++feedSeq
     const liveRequestSeq = ++liveSeq
     const requestedAt = clock()
+    void refreshStatuses().catch(() => undefined)
     try {
-      const [storedResult, liveResult] = await Promise.all([
-        deps.client.request('session.list', { scope: 'stored', limit: 200, picker: true }),
-        deps.client.request('session.list', { scope: 'live', limit: 200 }),
-      ])
+      const results = await Promise.all(names.map(scope => Promise.all([
+        deps.client.request('session.list', { ...scoped(scope), scope: 'stored', limit: 200, picker: true }),
+        deps.client.request('session.list', { ...scoped(scope), scope: 'live', limit: 200 }),
+      ])))
       if (seq !== feedSeq) return
       batch(() => {
-        if (pagesLoaded) {
-          // Older pages the user scrolled in stay; only the newest page is replaced.
-          const fresh = new Set(storedResult.sessions.map(row => row.session_id))
-          setStored(current => [...storedResult.sessions, ...current.filter(row => !fresh.has(row.session_id))])
-        } else {
-          setStored(storedResult.sessions)
-          setCursor(storedResult.next_cursor ?? null)
-        }
+        const nextStored: Record<string, SessionRow[]> = {}
+        const nextCursors: Record<string, string | null> = {}
+        const nextLive: Record<string, SessionRow[]> = {}
+        names.forEach((scope, index) => {
+          const [storedResult, liveResult] = results[index]!
+          const storedRows = tag(scope, storedResult.sessions)
+          if (pagesLoaded.has(scope)) {
+            // Older pages the user scrolled in stay; only the newest page is replaced.
+            const fresh = new Set(storedRows.map(row => row.session_id))
+            nextStored[scope] = [...storedRows, ...(stored()[scope] ?? []).filter(row => !fresh.has(row.session_id))]
+            nextCursors[scope] = cursors()[scope] ?? null
+          } else {
+            nextStored[scope] = storedRows
+            nextCursors[scope] = storedResult.next_cursor ?? null
+          }
+          nextLive[scope] = tag(scope, liveResult.sessions)
+        })
+        setStored(nextStored)
+        setCursors(nextCursors)
         setHydrated(true)
         setLoadError(false)
-        if (liveRequestSeq === liveSeq) updateLive(liveResult.sessions)
-        forgetRestored(requestedAt, [...storedResult.sessions, ...liveResult.sessions])
+        if (liveRequestSeq === liveSeq) updateLive(nextLive)
+        forgetRestored(requestedAt, [...listRows(nextStored), ...listRows(nextLive)])
       })
     } catch (error) {
       if (seq === feedSeq) setLoadError(true)
       throw error
     }
   }
-  const loadMore = async () => {
-    const next = cursor()
-    if (!next || loadingMore) return
+  const loadMore = async (scope = UNSCOPED) => {
+    const next = cursors()[scope]
+    if (!next || loadingMore.has(scope)) return
     const seq = feedSeq
-    loadingMore = true
+    loadingMore.add(scope)
     try {
-      const result = await deps.client.request('session.list', { scope: 'stored', limit: 200, picker: true, cursor: next })
+      const result = await deps.client.request('session.list', { ...scoped(scope), scope: 'stored', limit: 200, picker: true, cursor: next })
       if (seq !== feedSeq) return
       setStored(current => {
-        const known = new Set(current.map(row => row.session_id))
-        return [...current, ...result.sessions.filter(row => !known.has(row.session_id))]
+        const rows = current[scope] ?? []
+        const known = new Set(rows.map(row => row.session_id))
+        return { ...current, [scope]: [...rows, ...tag(scope, result.sessions).filter(row => !known.has(row.session_id))] }
       })
-      setCursor(result.next_cursor ?? null)
-      pagesLoaded = true
+      setCursors(current => ({ ...current, [scope]: result.next_cursor ?? null }))
+      pagesLoaded.add(scope)
     } finally {
-      loadingMore = false
+      loadingMore.delete(scope)
     }
   }
   const search = async (query: string) => {
     const local = rankLocal(merged(), query)
-    const result = await deps.client.request('session.list', { scope: 'stored', query, picker: true, limit: 50 })
-    const liveById = new Map(live().map(row => [row.session_id, row]))
-    const remote = result.sessions
+    const results = await Promise.all((scopes() ?? []).map(scope =>
+      deps.client.request('session.list', { ...scoped(scope), scope: 'stored', query, picker: true, limit: 50 }).then(result => tag(scope, result.sessions))))
+    const liveById = new Map(listRows(live()).map(row => [row.session_id, row]))
+    const remote = results.flat()
       .filter(row => !hidden().has(row.session_id))
       .map(row => {
         const liveRow = liveById.get(row.session_id)
@@ -160,36 +223,45 @@ export function createSessionsStore(deps: {
     const remoteIds = new Set(remote.map(row => row.session_id))
     return [...remote, ...local.filter(row => !remoteIds.has(row.session_id))]
   }
-  const refreshInBackground = () => {
-    void refresh().catch(error => {
+  const quietly = (work: () => Promise<void>, what: string) => {
+    void work().catch(error => {
       if (error instanceof DisconnectedError || error instanceof TimeoutError || error instanceof RpcError) return
-      console.error('Could not refresh sessions', error)
+      console.error(`Could not refresh ${what}`, error)
     })
   }
+  const refreshInBackground = () => quietly(refresh, 'sessions')
   const offEvent = deps.client.onEvent(event => { if (event.type === 'sessions.changed') refreshInBackground() })
   const offReady = deps.client.onReady(refreshInBackground)
   const poll = pollMs > 0
     ? window.setInterval(() => {
-      if (!isVisible()) return
+      const names = scopes()
+      if (!isVisible() || !names) return
       const seq = ++liveSeq
-      void deps.client.request('session.list', { scope: 'live', limit: 200 })
-        .then(result => { if (seq === liveSeq) updateLive(result.sessions) })
+      void Promise.all(names.map(scope => deps.client.request('session.list', { ...scoped(scope), scope: 'live', limit: 200 }).then(result => tag(scope, result.sessions))))
+        .then(results => { if (seq === liveSeq) updateLive(Object.fromEntries(names.map((scope, index) => [scope, results[index]!]))) })
         .catch(() => undefined)
     }, pollMs)
+    : undefined
+  const statusPoll = statusPollMs > 0
+    ? window.setInterval(() => { if (isVisible()) quietly(refreshStatuses, 'live status') }, statusPollMs)
     : undefined
   const clockTimer = window.setInterval(() => setNow(clock()), 60_000)
   const dispose = () => {
     offEvent()
     offReady()
     if (poll !== undefined) window.clearInterval(poll)
+    if (statusPoll !== undefined) window.clearInterval(statusPoll)
     window.clearInterval(clockTimer)
   }
   if (getOwner()) onCleanup(dispose)
+  const withoutSession = (lists: Readonly<Record<string, SessionRow[]>>, sessionId: string) =>
+    Object.fromEntries(Object.entries(lists).map(([key, rows]) => [key, rows.filter(row => row.session_id !== sessionId)]))
 
   return {
     rows: merged,
     groups,
     archive: () => split().archive,
+    ofProfile: profile => byProfile().get(profile) ?? EMPTY,
     isArchived: sessionId => archived().has(sessionId),
     markArchived: sessionId => {
       const row = merged().find(candidate => candidate.session_id === sessionId)
@@ -205,7 +277,10 @@ export function createSessionsStore(deps: {
       setArchived(next => next.delete(sessionId))
       // Put the row back at once: the gateway's lists only show it again on their next refresh.
       const listed = (row: SessionRow) => row.session_id === sessionId
-      if (!stored().some(listed) && !live().some(listed)) setStored(rows => [record.row, ...rows])
+      if (!listRows(stored()).some(listed) && !listRows(live()).some(listed)) {
+        const scope = record.row.profile ?? UNSCOPED
+        setStored(current => ({ ...current, [scope]: [record.row, ...current[scope] ?? []] }))
+      }
     },
     now,
     hydrated,
@@ -213,16 +288,19 @@ export function createSessionsStore(deps: {
     isRunning: sessionId => {
       const localRunning = deps.threadRunning?.(sessionId)
       return localRunning === undefined || localRunning === null
-        ? live().some(row => row.session_id === sessionId && row.running)
+        ? listRows(live()).some(row => row.session_id === sessionId && row.running)
         : localRunning
     },
+    liveStatus: sessionId => statuses().get(sessionId) ?? null,
     isUnreadAway: sessionId => unreadAway().has(sessionId),
     clearUnreadAway: sessionId => setUnreadAway(current => {
       const next = new Set(current)
       next.delete(sessionId)
       return next
     }),
-    hasMore: () => cursor() !== null,
+    hasMore: profile => profile === undefined
+      ? Object.values(cursors()).some(cursor => cursor !== null)
+      : (cursors()[profile] ?? null) !== null,
     loadMore,
     refresh,
     search,
@@ -233,8 +311,8 @@ export function createSessionsStore(deps: {
       return next
     }),
     drop: sessionId => {
-      setStored(rows => rows.filter(row => row.session_id !== sessionId))
-      setLive(rows => rows.filter(row => row.session_id !== sessionId))
+      setStored(current => withoutSession(current, sessionId))
+      setLive(current => withoutSession(current, sessionId))
       setHidden(current => {
         const next = new Set(current)
         next.delete(sessionId)
@@ -248,12 +326,17 @@ export function createSessionsStore(deps: {
       if (archived().has(sessionId)) setArchived(next => next.delete(sessionId))
     },
     patch: (sessionId, fields) => {
-      setStored(rows => rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row))
+      setStored(current => Object.fromEntries(Object.entries(current).map(([key, rows]) => [key, rows.map(row => row.session_id === sessionId ? { ...row, ...fields } : row)])))
       const record = archived().get(sessionId)
       if (record) setArchived(next => next.set(sessionId, { ...record, row: { ...record.row, ...fields } }))
     },
-    insert: row => setStored(rows => [row, ...rows.filter(current => current.session_id !== row.session_id)]),
-    recentCwds: limit => [...new Set(merged().map(row => row.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.trim() !== '').map(normalizeCwd))].slice(0, limit),
+    insert: row => {
+      const scope = row.profile ?? UNSCOPED
+      setStored(current => ({ ...current, [scope]: [row, ...(current[scope] ?? []).filter(existing => existing.session_id !== row.session_id)] }))
+    },
+    recentCwds: (limit, profile) => [...new Set(merged()
+      .filter(row => profile === undefined || (row.profile ?? deps.defaultProfile?.()) === profile)
+      .map(row => row.cwd).filter((cwd): cwd is string => typeof cwd === 'string' && cwd.trim() !== '').map(normalizeCwd))].slice(0, limit),
     loadError,
     dispose,
   }

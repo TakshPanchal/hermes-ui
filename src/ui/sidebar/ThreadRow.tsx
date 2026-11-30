@@ -1,18 +1,22 @@
 import * as DropdownMenu from '@kobalte/core/dropdown-menu'
 import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import type { App } from '../../app-context'
-import { visibleOrder } from '../../state/sessions'
+import { sidebarOrder } from './roster'
 import type { SessionRow } from '../../state/types'
+import { Icon } from '../Icon'
 import { toasts } from '../toasts'
 import type { RowModel } from './row-model'
 import { StatusGlyph } from './StatusGlyph'
 
+const menuItem = 'menu-item flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-left outline-none data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle'
+const menuIcon = 'shrink-0 text-fg-muted'
+
 export function deleteWithUndo(app: App, sessionId: string): void {
-  const next = visibleOrder(app.sessions.groups(), app.ui.collapsedGroups()).find(candidate => candidate !== sessionId)
+  const next = sidebarOrder(app).find(candidate => candidate !== sessionId)
   app.sessions.hide(sessionId)
   const view = app.ui.view()
   if (view.kind === 'thread' && view.sessionId === sessionId) {
-    if (next) app.ui.openThread(next)
+    if (next) app.ui.openThread(next, app.sessions.row(next)?.profile ?? null)
     else app.ui.openNew(null)
   }
   toasts.undo('Thread deleted', {
@@ -95,7 +99,7 @@ export function ThreadRow(props: {
         <Show when={!editing()}><span class="block truncate">{displayTitle()}</span></Show>
       </span>
       <Show when={!actionsOpen()}>
-        <Show when={props.showShortcut && props.model.shortcut} fallback={<span class="shrink-0 text-[12px] tabular-nums text-fg-subtle group-hover:hidden group-focus-within:hidden">{props.model.age}</span>}>
+        <Show when={props.showShortcut && props.model.shortcut} fallback={<span class={`shrink-0 text-[12px] tabular-nums group-hover:hidden group-focus-within:hidden ${props.active ? 'text-fg-muted' : 'text-fg-subtle'}`}>{props.model.age}</span>}>
           <kbd class="shrink-0 text-[12px] text-fg-muted group-hover:hidden group-focus-within:hidden">{props.model.shortcut}</kbd>
         </Show>
       </Show>
@@ -126,10 +130,12 @@ export function ThreadRow(props: {
         }}
       />
     </Show>
-    <DropdownMenu.Root onOpenChange={setActionsOpen}>
-      <DropdownMenu.Trigger class="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[expanded]:opacity-100" aria-label="Thread actions" onClick={event => event.stopPropagation()}>⋯</DropdownMenu.Trigger>
+    {/* Opens with the menu; closes once the menu has unmounted, so the age does not reappear under the fading trigger. */}
+    <DropdownMenu.Root onOpenChange={open => open && setActionsOpen(true)}>
+      <DropdownMenu.Trigger class="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[actions-open]:opacity-100" data-actions-open={actionsOpen() ? '' : undefined} aria-label="Thread actions" onClick={event => event.stopPropagation()}><Icon name="more" /></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="min-w-36 rounded-xl border border-border bg-surface p-1.5 shadow-lg" onCloseAutoFocus={event => {
+        <DropdownMenu.Content class="menu-content min-w-40 rounded-xl border border-border bg-surface p-1.5 shadow-lg outline-none" onCloseAutoFocus={event => {
+          setActionsOpen(false)
           if (!renamePending) return
           event.preventDefault()
           setTimeout(() => {
@@ -137,10 +143,10 @@ export function ThreadRow(props: {
             focusInput()
           }, 0)
         }}>
-          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2" onSelect={startMenuRename}>Rename</DropdownMenu.Item>
-          <Show when={props.onBranch}><DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Copy this thread into a new one' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={() => props.onBranch?.()}>Branch</DropdownMenu.Item></Show>
-          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" disabled={!props.archived && !props.model.canDelete} onSelect={() => props.onArchive(!props.archived)}>{props.archived ? 'Unarchive' : 'Archive'}</DropdownMenu.Item>
-          <DropdownMenu.Item class="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left outline-none hover:bg-surface-2 data-[highlighted]:bg-surface-2 data-[disabled]:cursor-default data-[disabled]:text-fg-subtle" title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}>Delete</DropdownMenu.Item>
+          <DropdownMenu.Item class={menuItem} onSelect={startMenuRename}><Icon name="pen" class={menuIcon} />Rename</DropdownMenu.Item>
+          <Show when={props.onBranch}><DropdownMenu.Item class={menuItem} title={props.model.canDelete ? 'Copy this thread into a new one' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={() => props.onBranch?.()}><Icon name="branch" class={menuIcon} />Branch</DropdownMenu.Item></Show>
+          <DropdownMenu.Item class={menuItem} disabled={!props.archived && !props.model.canDelete} onSelect={() => props.onArchive(!props.archived)}><Icon name="archive" class={menuIcon} />{props.archived ? 'Unarchive' : 'Archive'}</DropdownMenu.Item>
+          <DropdownMenu.Item class={menuItem} title={props.model.canDelete ? 'Delete thread' : 'Stop the turn first'} disabled={!props.model.canDelete} onSelect={props.onDelete}><Icon name="trash" class={menuIcon} />Delete</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

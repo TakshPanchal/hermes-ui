@@ -1,7 +1,8 @@
 import type { CanonicalSessionListRow } from '../gateway/contract'
 import type { AttachedImage } from '../gateway/images'
 
-export type SessionRow = CanonicalSessionListRow
+/** A listed thread. `profile` is the profile it was listed under, absent when the list named none. */
+export type SessionRow = CanonicalSessionListRow & { profile?: string }
 export interface ModelSelection { model: string; provider: string }
 
 export interface ToolCall {

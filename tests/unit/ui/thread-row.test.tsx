@@ -94,7 +94,6 @@ describe('ThreadRow', () => {
     const screen = render(() => <ThreadRow row={row} model={model} onOpen={vi.fn()} onRename={vi.fn()} onArchive={vi.fn()} onDelete={vi.fn()} />)
 
     const trigger = screen.getByRole('button', { name: 'Thread actions' })
-    expect(trigger.textContent).toBe('⋯')
     expect(trigger.className).toContain('absolute')
     expect(trigger.className).toContain('right-2')
     await fireEvent.keyDown(trigger, { key: 'Enter' })
@@ -125,17 +124,21 @@ describe('ThreadRow', () => {
 describe('deleteWithUndo', () => {
   function appForDelete(remove: (sessionId: string) => Promise<void>) {
     const sessions = {
-      groups: vi.fn(() => [{ key: 'project', cwd: null, label: 'Project', newest: 0, rows: [{ session_id: 's2' }] }]),
+      ofProfile: vi.fn(() => ({ active: [{ session_id: 's2' }], archive: [] })),
+      row: vi.fn(() => undefined),
+      liveStatus: vi.fn(() => null),
       hide: vi.fn(),
       unhide: vi.fn(),
       drop: vi.fn(),
     }
     const app = {
       sessions,
-      threads: { remove },
+      profiles: { list: () => [{ name: 'default', title: 'Hermes' }], defaultName: () => 'default' },
+      threads: { remove, status: () => null },
       ui: {
-        collapsedGroups: vi.fn(() => new Set<string>()),
-        view: vi.fn(() => ({ kind: 'thread' as const, sessionId: 's1' })),
+        expandedProfiles: vi.fn(() => null),
+        showsAll: vi.fn(() => false),
+        view: vi.fn(() => ({ kind: 'thread' as const, sessionId: 's1', profile: null })),
         openThread: vi.fn(),
         openNew: vi.fn(),
       },

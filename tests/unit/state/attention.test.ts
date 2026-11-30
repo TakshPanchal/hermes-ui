@@ -9,14 +9,14 @@ describe('attention', () => {
     const notify = vi.fn()
     const attention = createAttention({
       threads: { attachedIds: () => ['a'], status: () => 'needs-you', get: () => undefined },
-      sessions: { rows: () => [{ session_id: 'b' } as never], isUnreadAway: id => id === 'b' },
+      sessions: { rows: () => [{ session_id: 'b' }, { session_id: 'c' }] as never, isUnreadAway: id => id === 'b', liveStatus: id => id === 'c' ? 'waiting' : null },
       titleOf: id => `Thread ${id}`,
       doc,
       notify,
     })
 
-    expect(attention.count()).toBe(2)
-    expect(doc.title).toBe('(2) Hermes')
+    expect(attention.count()).toBe(3)
+    expect(doc.title).toBe('(3) Hermes')
     attention.onTransition('a', 'idle', 'needs-you')
     expect(notify).toHaveBeenCalledWith('Hermes needs you', 'Thread a')
     expect(attentionTitle(0)).toBe('Hermes')
@@ -31,7 +31,7 @@ describe('attention', () => {
         status: id => id === 'needs-you' ? 'needs-you' : 'idle',
         get: id => id === 'attached-unread' ? { unread: true } as never : undefined,
       },
-      sessions: { rows: () => [{ session_id: 'attached-unread' }, { session_id: 'needs-you' }, { session_id: 'away' }] as never, isUnreadAway: () => true },
+      sessions: { rows: () => [{ session_id: 'attached-unread' }, { session_id: 'needs-you' }, { session_id: 'away' }] as never, isUnreadAway: () => true, liveStatus: () => null },
       titleOf: id => id,
       doc: document.implementation.createHTMLDocument('test'),
       notify: vi.fn(),
@@ -52,7 +52,7 @@ describe('attention', () => {
       Object.defineProperty(doc, 'hidden', { value: true, configurable: true })
       const attention = createAttention({
         threads: { attachedIds: () => [], status: () => null, get: () => undefined },
-        sessions: { rows: () => [], isUnreadAway: () => false },
+        sessions: { rows: () => [], isUnreadAway: () => false, liveStatus: () => null },
         titleOf: id => id,
         doc,
       })
@@ -77,7 +77,7 @@ describe('attention', () => {
       Object.defineProperty(doc, 'hidden', { value: true, configurable: true })
       const attention = createAttention({
         threads: { attachedIds: () => [], status: () => null, get: () => undefined },
-        sessions: { rows: () => [], isUnreadAway: () => false },
+        sessions: { rows: () => [], isUnreadAway: () => false, liveStatus: () => null },
         titleOf: id => id,
         doc,
       })
@@ -105,7 +105,7 @@ describe('attention', () => {
       let requestedInsideEvent = false
       const attention = createAttention({
         threads: { attachedIds: () => [], status: () => null, get: () => undefined },
-        sessions: { rows: () => [], isUnreadAway: () => false },
+        sessions: { rows: () => [], isUnreadAway: () => false, liveStatus: () => null },
         titleOf: id => id,
         doc,
       })
@@ -131,7 +131,7 @@ describe('attention', () => {
       Object.defineProperty(doc, 'hidden', { value: true, configurable: true })
       const attention = createAttention({
         threads: { attachedIds: () => [], status: () => null, get: () => undefined },
-        sessions: { rows: () => [], isUnreadAway: () => false },
+        sessions: { rows: () => [], isUnreadAway: () => false, liveStatus: () => null },
         titleOf: id => id,
         doc,
       })
@@ -160,7 +160,7 @@ describe('attention', () => {
     const notify = vi.fn()
     const attention = createAttention({
       threads: { attachedIds: () => [], status: () => null, get: () => undefined },
-      sessions: { rows: () => [], isUnreadAway: () => false },
+      sessions: { rows: () => [], isUnreadAway: () => false, liveStatus: () => null },
       titleOf: id => id,
       doc,
       notify,

@@ -54,14 +54,14 @@ describe('TurnView images', () => {
     const branch = vi.fn().mockResolvedValue({ sessionId: 'child', text: 'Attached images' })
     const setDraft = vi.fn()
     const openThread = vi.fn()
-    const value = { threads: { branch }, sessions: { row: () => undefined, insert: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined) }, ui: { setDraft, openThread } } as unknown as App
+    const value = { threads: { branch, profileOf: () => undefined }, sessions: { row: () => undefined, insert: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined) }, ui: { setDraft, openThread } } as unknown as App
     const screen = render(() => <AppContext.Provider value={value}><TurnView sessionId="s1" turn={userTurn} previous={undefined} running={false} last /></AppContext.Provider>)
     await fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }))
     await Promise.resolve()
     await Promise.resolve()
     expect(branch).toHaveBeenCalledWith('s1', { userTurnId: 'u1' })
     expect(setDraft).toHaveBeenCalledWith('child', 'Attached images')
-    expect(openThread).toHaveBeenCalledWith('child')
+    expect(openThread).toHaveBeenCalledWith('child', null)
 
     const running = render(() => <AppContext.Provider value={value}><TurnView sessionId="s2" turn={userTurn} previous={undefined} running last /></AppContext.Provider>)
     expect(running.queryByRole('button', { name: 'Edit and resend' })).toBeNull()

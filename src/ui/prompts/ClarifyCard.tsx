@@ -60,7 +60,7 @@ export function ClarifyCard(props: { sessionId: string; prompt: Extract<Prompt, 
       ><span class="opacity-60">{index() + 1}.</span> {choice}</button>}</For>
     </div>
     <textarea
-      class="mt-3 w-full resize-none rounded-2xl border border-field-border bg-field px-4 py-2.5 outline-none focus:border-fg-subtle placeholder:text-fg-subtle"
+      class="mt-3 w-full resize-none rounded-2xl border border-field-border bg-field px-4 py-2.5 outline-none focus:border-fg-subtle placeholder:text-fg-muted"
       rows="2"
       value={text()}
       aria-label="Your answer"
