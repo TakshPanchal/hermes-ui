@@ -26,6 +26,8 @@ export interface ProfilesStore {
   /** Visible profiles: the default first, then by title. */
   list(): Profile[]
   hydrated(): boolean
+  /** True when profiles have never loaded and the latest attempt failed; a failed refresh after a load stays silent. */
+  loadError(): boolean
   get(name: string): Profile | undefined
   /** The launch profile's name; requests that omit `profile` run there. */
   defaultName(): string
@@ -73,6 +75,7 @@ export function sortProfiles<T extends Pick<Profile, 'isDefault' | 'title'>>(pro
 export function createProfilesStore(deps: { client: GatewayClientLike }): ProfilesStore {
   const [rows, setRows] = createSignal<Profile[]>([])
   const [hydrated, setHydrated] = createSignal(false)
+  const [loadError, setLoadError] = createSignal(false)
   const [avatars, setAvatars] = createSignal<ReadonlyMap<string, string>>(new Map())
   const requested = new Set<string>()
   let inFlight: Promise<void> | null = null
@@ -80,10 +83,15 @@ export function createProfilesStore(deps: { client: GatewayClientLike }): Profil
 
   const byName = createMemo(() => new Map(rows().map(profile => [profile.name, profile])))
   const load = async (): Promise<void> => {
-    const result = await deps.client.request('profiles.list', { include_sessions: true })
+    const result = await deps.client.request('profiles.list', { include_sessions: true }).catch((error: unknown) => {
+      // Sessions wait on profiles, so only this store can report that the first load failed.
+      if (!hydrated()) setLoadError(true)
+      throw error
+    })
     const profiles = result.profiles.map(profileFromRow)
     setRows(sortProfiles(profiles.filter(profile => !profile.hidden).map(({ hidden: _hidden, ...profile }) => profile)))
     setHydrated(true)
+    setLoadError(false)
   }
   const refresh = (): Promise<void> => {
     if (inFlight) {
@@ -124,6 +132,7 @@ export function createProfilesStore(deps: { client: GatewayClientLike }): Profil
   return {
     list: rows,
     hydrated,
+    loadError,
     get: name => byName().get(name),
     defaultName: () => rows().find(profile => profile.isDefault)?.name ?? 'default',
     avatar: name => {

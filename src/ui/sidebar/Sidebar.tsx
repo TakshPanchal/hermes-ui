@@ -97,7 +97,7 @@ export function Sidebar(): JSX.Element {
         </ul>
       </Show>
       <h2 class="px-2.5 pb-1 pt-2 text-[13px] font-medium text-fg-muted">Agents</h2>
-      <Show when={loaded()} fallback={<Show when={app.sessions.loadError()} fallback={<LoadingSkeleton kind="agents" />}><div role="status" class="flex items-center gap-2 px-2.5 py-2 text-[13px] text-fg-subtle"><span>Couldn't load threads</span><button type="button" class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" onClick={() => void app.sessions.refresh().catch(() => undefined)}>Retry</button></div></Show>}>
+      <Show when={loaded()} fallback={<Show when={app.profiles.loadError() || app.sessions.loadError()} fallback={<LoadingSkeleton kind="agents" />}><div role="status" class="flex items-center gap-2 px-2.5 py-2 text-[13px] text-fg-subtle"><span>{app.profiles.loadError() ? "Couldn't load agents" : "Couldn't load threads"}</span><button type="button" class="rounded-full bg-surface px-3 py-1 text-fg hover:bg-surface-2" onClick={() => void (app.profiles.loadError() ? app.profiles.refresh() : app.sessions.refresh()).catch(() => undefined)}>Retry</button></div></Show>}>
         <div class="flex flex-col gap-0.5">
           <Keyed each={entries()} by={entry => entry.profile.name}>{entry => <ProfileRow entry={entry()} order={order()} showShortcut={modHeld()} onDelete={deleteThread} />}</Keyed>
         </div>

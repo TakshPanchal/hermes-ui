@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext, type App } from '../../../src/app-context'
 import type { Profile } from '../../../src/state/profiles'
 import type { SessionRow } from '../../../src/state/types'
+import { DisconnectedError, type GatewayClientLike } from '../../../src/gateway/client'
+import { installGlobalKeys } from '../../../src/lib/keys'
+import { createProfilesStore } from '../../../src/state/profiles'
 import { createUiStore } from '../../../src/state/ui'
 import { Sidebar } from '../../../src/ui/sidebar/Sidebar'
 
@@ -34,6 +37,7 @@ function sidebarApp(options: { hydrated?: boolean; loadError?: boolean; sidebarC
       list: () => profiles,
       get: (name: string) => profiles.find(candidate => candidate.name === name),
       hydrated: () => true,
+      loadError: () => false,
       defaultName: () => 'default',
       avatar: () => null,
     } as unknown as App['profiles'],
@@ -73,6 +77,7 @@ beforeEach(() => history.replaceState(null, '', '/'))
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('Sidebar', () => {
@@ -192,5 +197,54 @@ describe('Sidebar', () => {
 
     expect(fixture.ui.archiveOpen('default')).toBe(true)
     expect(document.activeElement).toBe(screen.getByDisplayValue('Old thread'))
+  })
+
+  it('offers a retry when the first profile listing fails, and recovers on click', async () => {
+    let fail = true
+    const client = {
+      status: 'ready',
+      request: vi.fn(async () => {
+        if (fail) throw new DisconnectedError()
+        return { profiles: [{ name: 'default', is_default: true }, { name: 'eng', display_name: 'Engineering' }] }
+      }),
+      onEvent: () => () => undefined,
+      onStatus: () => () => undefined,
+      onReady: () => () => undefined,
+    } as unknown as GatewayClientLike
+    const fixture = sidebarApp()
+    const profiles = createProfilesStore({ client })
+    fixture.app.profiles = profiles
+    mount(fixture.app)
+    expect(screen.getByRole('status').textContent).toBe('Loading agents…')
+
+    await profiles.refresh().catch(() => undefined)
+    expect(screen.getByText("Couldn't load agents")).toBeTruthy()
+
+    fail = false
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByTestId('profile-row').map(row => row.dataset.profile)).toEqual(['default', 'eng'])
+    expect(fixture.refresh).not.toHaveBeenCalled()
+  })
+
+  it('closes the overlay on Escape without passing it to the global handler', () => {
+    // Narrow screen: the sidebar is an overlay.
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined }))
+    const fixture = sidebarApp()
+    const interrupt = vi.fn()
+    const uninstall = installGlobalKeys({ escape: interrupt })
+    const result = mount(fixture.app)
+    fixture.ui.toggleSidebar()
+    expect(fixture.ui.sidebarOverlay()).toBe(true)
+
+    fireEvent.keyDown(result.getByRole('button', { name: 'Hide sidebar' }), { key: 'Escape' })
+    expect(fixture.ui.sidebarOverlay()).toBe(false)
+    expect(interrupt).not.toHaveBeenCalled()
+
+    // With no overlay to dismiss, Escape still reaches the global handler.
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(interrupt).toHaveBeenCalledOnce()
+    uninstall()
   })
 })
