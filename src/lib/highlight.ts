@@ -12,8 +12,10 @@ function getHighlighter(): Promise<Highlighter> {
   return highlighter
 }
 
-export async function highlightCodeBlocks(root: HTMLElement, theme: 'light' | 'dark'): Promise<void> {
+/** `stale` lets a caller that has since re-rendered `root` drop this pass, so an older theme never lands on newer markup. */
+export async function highlightCodeBlocks(root: HTMLElement, theme: 'light' | 'dark', stale?: () => boolean): Promise<void> {
   const instance = await getHighlighter()
+  if (stale?.()) return
   const codeBlocks = Array.from(root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]'))
   await Promise.all(codeBlocks.map(async code => {
     if (code.dataset.highlighted === 'true') return
@@ -27,7 +29,7 @@ export async function highlightCodeBlocks(root: HTMLElement, theme: 'light' | 'd
         theme: theme === 'light' ? 'github-light-default' : 'github-dark-default',
       })
       const replacement = template.content.firstElementChild
-      if (!replacement) return
+      if (!replacement || stale?.()) return
       replacement.setAttribute('data-highlighted', 'true')
       code.parentElement?.replaceWith(replacement)
     } catch {
