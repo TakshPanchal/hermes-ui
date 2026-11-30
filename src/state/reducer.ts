@@ -1,5 +1,6 @@
 import type { CanonicalPendingPrompt, CanonicalSnapshot, TranscriptMessage } from '../gateway/contract'
 import type { AnyGatewayEvent } from '../gateway/protocol'
+import { isRecord } from '../lib/guards'
 import type { AssistantPart, AssistantTurn, Prompt, ThreadState, ThreadStatus, ToolCall, Turn, UserTurn } from './types'
 
 const HIDDEN_DISPLAY_KINDS = new Set(['hidden', 'internal_notification'])
@@ -339,11 +340,10 @@ function appendText(parts: AssistantPart[], text: string): AssistantPart[] {
 function has(value: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
 }
-function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function stringValue(value: unknown): string { return typeof value === 'string' ? value : '' }
 function nullableString(value: unknown): string | null { return typeof value === 'string' ? value : null }
 function nullableNumber(value: unknown): number | null { return typeof value === 'number' ? value : null }
 function numberValue(value: unknown, fallback: number): number { return typeof value === 'number' ? value : fallback }
-function objectOrNull(value: unknown): Record<string, unknown> | null { return isObject(value) ? value : null }
+function objectOrNull(value: unknown): Record<string, unknown> | null { return isRecord(value) ? value : null }
 function stringArray(value: unknown): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [] }
 function statusValue(value: unknown): AssistantTurn['status'] { return value === 'error' || value === 'interrupted' || value === 'complete' ? value : 'complete' }
