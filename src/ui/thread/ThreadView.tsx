@@ -7,6 +7,7 @@ import { Icon } from '../Icon'
 import { PromptCards } from '../prompts/PromptCards'
 import { toasts } from '../toasts'
 import { ThreadPanel } from './ThreadPanel'
+import { ThreadTitle } from './ThreadTitle'
 import { TurnView } from './TurnView'
 
 export function ThreadView(props: { sessionId: string }): JSX.Element {
@@ -62,7 +63,11 @@ export function ThreadView(props: { sessionId: string }): JSX.Element {
           <Avatar profile={profile()} name={profileName()} size={22} />
           {profile()?.title ?? profileName()}
         </span>
-        <h1 class="min-w-0 max-w-[50%] shrink truncate text-[15px] font-semibold max-md:max-w-none">{t().title ?? app.sessions.row(props.sessionId)?.title ?? 'Untitled thread'}</h1>
+        {/* Keyed: switching threads without a blur (⌘1–9, ⌘⇧[ ]) must drop a half-typed title, never apply it to the next thread. */}
+        <Show when={props.sessionId} keyed>{sessionId => <ThreadTitle
+          title={app.threads.get(sessionId)?.title ?? app.sessions.row(sessionId)?.title ?? null}
+          onRename={title => void app.threads.rename(sessionId, title).catch((error: unknown) => toasts.error(error instanceof Error ? error.message : 'Could not rename thread'))}
+        />}</Show>
         <p class="min-w-0 flex-1 truncate text-[13px] text-fg-subtle max-md:hidden">{[cwd() && displayPath(cwd()!), t().model ?? app.sessions.row(props.sessionId)?.model].filter(Boolean).join(' · ')}</p>
         <span class="flex-1 md:hidden" />
         <button

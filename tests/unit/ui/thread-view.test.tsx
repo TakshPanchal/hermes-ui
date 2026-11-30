@@ -87,6 +87,51 @@ describe('ThreadView', () => {
     expect(screen.getByRole('heading').textContent).toBe('Thread title event')
   })
 
+  it('renames the thread from its header title; Escape and an unchanged title send nothing', async () => {
+    const rename = vi.fn(async () => undefined)
+    const app = {
+      ...shell,
+      threads: { get: () => ({ ...thread, title: '' }), open: async () => undefined, leave: async () => undefined, markRead: vi.fn(), profileOf: () => undefined, rename },
+      sessions: { row: () => undefined },
+    } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId="s1" /></AppContext.Provider>)
+    const edit = async (text: string, key: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Untitled thread' }))
+      await Promise.resolve()
+      const input = screen.getByRole('textbox', { name: 'Thread title' })
+      fireEvent.input(input, { target: { value: text } })
+      fireEvent.keyDown(input, { key })
+    }
+
+    await edit('Release notes', 'Escape')
+    await edit('   ', 'Enter')
+    expect(rename).not.toHaveBeenCalled()
+    await edit('  Release notes ', 'Enter')
+    expect(rename).toHaveBeenCalledWith('s1', 'Release notes')
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('drops a half-typed title when the view switches threads without a blur', async () => {
+    const rename = vi.fn(async () => undefined)
+    const [sessionId, setSessionId] = createSignal('a')
+    const app = {
+      ...shell,
+      threads: { get: (id: string) => ({ ...thread, sessionId: id, title: id === 'a' ? 'Thread A' : 'Thread B' }), open: async () => undefined, leave: async () => undefined, markRead: vi.fn(), profileOf: () => undefined, rename },
+      sessions: { row: () => undefined },
+    } as unknown as App
+    const screen = render(() => <AppContext.Provider value={app}><ThreadView sessionId={sessionId()} /></AppContext.Provider>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thread A' }))
+    await Promise.resolve()
+    fireEvent.input(screen.getByRole('textbox', { name: 'Thread title' }), { target: { value: 'Draft for A' } })
+    setSessionId('b')
+    await Promise.resolve()
+
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('heading').textContent).toBe('Thread B')
+    expect(rename).not.toHaveBeenCalledWith('b', expect.anything())
+  })
+
   it('leaves again after an in-flight resume resolves following unmount', async () => {
     const pending = pendingThreadApp()
     const screen = render(() => <AppContext.Provider value={pending.app}><ThreadView sessionId="s1" /></AppContext.Provider>)
